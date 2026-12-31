@@ -1,7 +1,9 @@
 """Bugs found in the driver, kept here so they stay fixed"""
 import os
 import re
+import signal
 import sys
+import threading
 import unittest
 
 from PIL import Image, ImageChops, ImageDraw, ImageOps
@@ -63,6 +65,13 @@ class DriverFixesTest(unittest.TestCase):
                 self.dcu.wake_from_sleep()
                 self.assertTrue(self.sim.backlight)
                 self.assertShows(picture())
+
+    def test_ctrl_c_works_while_waiting_for_a_key(self):
+        timer = threading.Timer(0.1, os.kill, (os.getpid(), signal.SIGINT))
+        timer.start()
+        self.addCleanup(timer.join)
+        with self.assertRaises(KeyboardInterrupt):
+            self.dcu.get_keypress(timeout=2)
 
     def test_udev_rules_do_not_overlap(self):
         readme = os.path.join(os.path.dirname(__file__), '..', 'README.md')
