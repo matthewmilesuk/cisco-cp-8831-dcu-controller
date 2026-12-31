@@ -295,12 +295,17 @@ function route() {
     here = location.hash
 }
 
+let leaving = null      // where to go once someone has said that it's fine to lose their changes
 addEventListener('hashchange', async () => {
     if (location.hash === here || !state?.in) return
-    const to = location.hash
-    if (changes() && !document.querySelector('dialog[open]')) {
+    if (changes()) {
+        const asked = leaving !== null
+        leaving = location.hash
         history.replaceState(null, '', here || '#home')
-        if (!await sure('Leave without saving?', 'What you changed here is lost.', 'Leave it', 'Keep editing')) return
+        if (asked) return
+        const yes = await sure('Leave without saving?', 'What you changed here is lost.', 'Leave it', 'Keep editing'), to = leaving
+        leaving = null
+        if (!yes) return
         history.replaceState(null, '', to)
     }
     const before = view, had = chosen
