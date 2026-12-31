@@ -33,22 +33,19 @@ esp_err_t throw_away(httpd_req_t *request, size_t left, size_t most) {
     return left ? ESP_FAIL : ESP_OK;        // ESP_FAIL hangs up
 }
 
-esp_err_t receive_update(httpd_req_t *request, App &app) {
-    size_t have = 0, done = 0;
-    auto refuse = [&](const char *why) { say(request, "400 Bad Request", why); return throw_away(request, request->content_len - done - have, 8 * 1024 * 1024); };
-    if (being_watched) return refuse("The last update is still being checked. Try again in a minute.");
+const char *store_update(App &app, size_t size, const std::function<int(char *to, size_t most)> &read) {
+    if (being_watched) return "The last update is still being checked. Try again in a minute.";
     auto *place = esp_ota_get_next_update_partition(nullptr);
-    if (!place || request->content_len > place->size) return refuse("That file is too big.");
+    if (!place || size > place->size) return "That file is too big.";
     constexpr size_t START = sizeof(esp_image_header_t) + sizeof(esp_image_segment_header_t), ENOUGH = START + sizeof(esp_app_desc_t);
-    if (request->content_len < ENOUGH) return refuse("That isn't Softkey's firmware.");
+    if (size < ENOUGH) return "That isn't Softkey's firmware.";
 
     std::string part(8192, 0);
+    size_t have = 0, done = 0;
     esp_ota_handle_t update = 0;
     const char *problem = nullptr;
-    int64_t started = platform::now_ms();
-    while (done + have < request->content_len) {
-        int n = httpd_req_recv(request, part.data() + have, std::min(part.size() - have, request->content_len - done - have));
-        if (n == HTTPD_SOCK_ERR_TIMEOUT && platform::now_ms() - started < 300000) continue;
+    while (done + have < size) {
+        int n = read(part.data() + have, std::min(part.size() - have, size - done - have));
         if (n <= 0) { problem = "It stopped half way, so nothing was changed."; break; }
         have += n;
         if (!update) {
@@ -58,17 +55,34 @@ esp_err_t receive_update(httpd_req_t *request, App &app) {
             memcpy(&head, part.data(), sizeof head);
             memcpy(&about, part.data() + START, sizeof about);
             if (head.magic != ESP_IMAGE_HEADER_MAGIC || head.chip_id != ESP_CHIP_ID_ESP32S3 || about.magic_word != ESP_APP_DESC_MAGIC_WORD || strncmp(about.project_name, "softkey", sizeof about.project_name))
-                return refuse("That isn't Softkey's firmware for this board. The file is called softkey.bin.");
-            if (esp_ota_begin(place, OTA_WITH_SEQUENTIAL_WRITES, &update) != ESP_OK) return refuse("The new version could not be stored.");
+                return "That isn't Softkey's firmware for this board. The file is called softkey.bin.";
+            if (esp_ota_begin(place, OTA_WITH_SEQUENTIAL_WRITES, &update) != ESP_OK) return "The new version could not be stored.";
             app.machine().log("Storing version " + std::string(about.version, strnlen(about.version, sizeof about.version)));
         }
         if (esp_ota_write(update, part.data(), have) != ESP_OK) { problem = "The new version could not be stored."; break; }
+        if ((done + have) / 524288 != done / 524288) app.machine().log(std::to_string((done + have) / 1024) + " KB stored");
         done += have;
         have = 0;
     }
     // This checks the whole file against the checksum inside it
-    if (problem) { esp_ota_abort(update); return refuse(problem); }
-    if (esp_ota_end(update) != ESP_OK || esp_ota_set_boot_partition(place) != ESP_OK) return refuse("The file is damaged, so nothing was changed.");
+    if (problem) { esp_ota_abort(update); return problem; }
+    if (esp_ota_end(update) != ESP_OK || esp_ota_set_boot_partition(place) != ESP_OK) return "The file is damaged, so nothing was changed.";
+    return nullptr;
+}
+
+esp_err_t receive_update(httpd_req_t *request, App &app) {
+    size_t left = request->content_len;
+    int64_t ends = platform::now_ms() + 300000;
+    auto problem = store_update(app, left, [&](char *to, size_t most) {
+        int n;
+        do n = httpd_req_recv(request, to, most); while (n == HTTPD_SOCK_ERR_TIMEOUT && platform::now_ms() < ends);
+        if (n > 0) left -= n;
+        return n;
+    });
+    if (problem) {
+        say(request, "400 Bad Request", problem);
+        return throw_away(request, left, 8 * 1024 * 1024);
+    }
     say(request, "200 OK", "");
     app.post([&app] { app.machine().restart(); });
     return ESP_OK;

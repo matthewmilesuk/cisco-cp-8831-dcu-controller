@@ -490,7 +490,28 @@ function updates() {
         send.send(chosen)
     } })
     const button = h('button', { className: 'button', onclick: () => file.click() }, 'Choose a file')
-    return [group(h('div', { className: 'row' }, h('span', { className: 'grow' }, 'New version', h('small', {}, 'A file called softkey.bin')), button), h('div', { className: 'stack', hidden: false }, bar, told), file)]
+
+    // From GitHub, when asked
+    const news = h('div', { className: 'stack', hidden: true, role: 'status' }), check = h('button', { className: 'button', onclick: () => follow('/api/update/check') }, 'Check for updates')
+    const follow = async path => {
+        check.disabled = true
+        try {
+            let now = await ask(path, {})
+            while (now.step === 'checking' || now.step === 'installing') {
+                news.hidden = false
+                news.replaceChildren(now.step === 'checking' ? 'Asking GitHub…' : 'Fetching and storing it. Keep the power on.')
+                await new Promise(done => setTimeout(done, 1000))
+                try { now = await ask('/api/update/state') } catch (e) { if (now.step === 'installing') return restarting(); throw e }
+            }
+            news.hidden = false
+            news.replaceChildren(...now.step === 'latest' ? ['You have the latest version.'] : now.step === 'ready' ? [h('strong', {}, `${now.version} is ready`), now.notes ? h('p', {}, now.notes) : '',
+                h('div', {}, h('button', { className: 'button main', onclick: () => follow('/api/update/install') }, 'Install it'))] : [now.problem])
+        } catch (e) { toast(e.message, true) }
+        check.disabled = false
+    }
+    return [group(h('div', { className: 'row' }, h('span', { className: 'grow' }, `You have ${all.version}`), check), news,
+        row('Check once a day', toggle(all.settings.dailyCheck, on => act(() => ask('/api/settings', { dailyCheck: on }))), 'Only says so. It never installs by itself')),
+        group(h('div', { className: 'row' }, h('span', { className: 'grow' }, 'From a file', h('small', {}, 'Called softkey.bin')), button), h('div', { className: 'stack' }, bar, told), file)]
 }
 
 function makeKey() {

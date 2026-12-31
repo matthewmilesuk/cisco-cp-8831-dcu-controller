@@ -11,6 +11,7 @@
 #include "platform.h"
 #include "plugin.h"
 #include "text.h"
+#include "updates.h"
 #include "web_address.h"
 #include "zones.h"
 
@@ -181,7 +182,15 @@ static void network() {
     }
 }
 
+static void updates() {
+    CHECK(is_newer("0.10.0", "0.9.9") && is_newer("1.0.0", "0.99.99") && !is_newer("0.1.0", "0.1.0") && !is_newer("0.0.9", "0.1.0"));
+    for (auto bad : {"", "1.0", "1.0.0.0", "1.0.0-beta", "v2.0.0", "99999999999999.0.0"}) CHECK(!is_newer(bad, "0.1.0"));
+    std::string why;
+    CHECK(!read_release("{}", "", "", "esp32-s3", why) && !read_release("{}", std::string(88, 'A'), std::string(32, 0), "esp32-s3", why));
+}
+
 int main(int, char **values) {
+    updates();
     packets(values[1]);
     json();
     addresses();

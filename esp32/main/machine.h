@@ -24,6 +24,8 @@ public:
     void set_usb_id(int vendor, int product) override { usb_id = vendor << 16 | product; }
     void set_name(const std::string &name) override;
     void restart() override;
+    std::string board() override { return wired_ ? "esp32-s3-eth" : "esp32-s3"; }
+    void install(std::string firmware, std::function<void(std::string)> done) override;
     softkey::Json about() override;
     void log(const std::string &text) override;
 

@@ -1,5 +1,6 @@
 build*/
 components/quickjs/src/
 components/littlefs/
+components/monocypher/src/
 sdkconfig
 sdkconfig.old

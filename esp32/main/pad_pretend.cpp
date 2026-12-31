@@ -5,20 +5,24 @@
 //   health           memory, temperature and so on
 //   networks         how many Wi-Fi networks were found, without naming them
 //   rest             Wi-Fi and hotspot off, until the next restart
+//   update           stores a copy of this version as if it were a new one, and restarts
+//   crash            does, to see that the version before comes back
 //   ask POST /api/login {"password":"…"}     uses the website without a network. It stays logged in.
 #include <cstdio>
 #include <memory>
+#include <utility>
 
 #include "driver/temperature_sensor.h"
 #include "driver/uart.h"
 #include "driver/usb_serial_jtag.h"
 #include "driver/usb_serial_jtag_vfs.h"
-#include "esp_heap_caps.h"
+#include "esp_ota_ops.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "pad.h"
 #include "platform.h"
 #include "text.h"
+#include "update.h"
 
 using namespace softkey;
 
@@ -115,6 +119,15 @@ static void run(void *) {
             } else if (line == "rest") {
                 app->call([] { app->network().rest(); });
                 printf("resting\n");
+            } else if (line == "update") {
+                auto *running = esp_ota_get_running_partition();
+                size_t at = 0;
+                int64_t start = platform::now_ms();
+                auto problem = store_update(*app, 2560 * 1024, [&](char *to, size_t most) { return esp_partition_read(running, std::exchange(at, at + most), to, most) == ESP_OK ? int(most) : -1; });
+                printf("update %s in %d ms\n", problem ? problem : "stored", int(platform::now_ms() - start));
+                if (!problem) app->post([] { app->machine().restart(); });
+            } else if (line == "crash") {
+                abort();
             } else if (starts_with(line, "ask ")) {
                 ask(line.substr(4));
             }

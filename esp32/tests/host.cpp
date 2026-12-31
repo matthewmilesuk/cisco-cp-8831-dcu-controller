@@ -125,6 +125,7 @@ struct Pretend : Machine {
     void open_hotspot(const std::string &name, const std::string &password) override { log("wifi: hotspot " + name + " " + password); }
     void close_hotspot() override { log("wifi: hotspot closed"); }
     void scan() override { later(500, [this] { app->network().scanned({{"Home", 3, true}, {"Neighbour <b>5G</b>", 1, true}, {"Café", 2, false}}); }); }
+    void install(std::string firmware, std::function<void(std::string)> done) override { log("installed " + hex(platform::sha256(firmware))); done(""); }
     void restart() override { log("restart"); }
     Json about() override { return Json::object({{"board", "This computer"}, {"wantsUpdate", true}, {"freeMemory", 7.1e6}, {"totalMemory", 8.3e6}, {"seconds", 93784}}); }
     void log(const std::string &text) override { static std::mutex lock; std::lock_guard hold(lock); std::cout << text << std::endl; }
@@ -164,8 +165,9 @@ static void serve(int s, Web &web, bool offline) {
 int main(int count, char **values) {
     if (count < 3) return 2;
     signal(SIGPIPE, SIG_IGN);
+    if (auto key = getenv("SOFTKEY_TEST_KEY")) { update_key = key; update_place = getenv("SOFTKEY_TEST_PLACE"); }
     Pretend machine(count > 3);
-    App app(values[2], built_ins(), machine, "test");
+    App app(values[2], built_ins(), machine, "0.1.0");
     machine.app = &app;
     Web web(app, web_files());
     if (!machine.offline) app.post([&] { app.network().wired("192.0.2.10", platform::now_ms()); });

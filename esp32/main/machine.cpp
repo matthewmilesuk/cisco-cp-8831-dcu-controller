@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <memory>
 
 #include "driver/gpio.h"
 #include "driver/spi_master.h"
@@ -311,6 +312,20 @@ void Board::restart() {
     log("Restarting");
     vTaskDelay(pdMS_TO_TICKS(500));     // so the website can say so
     esp_restart();
+}
+
+void Board::install(std::string firmware, std::function<void(std::string)> done) {
+    // Writing to the flash needs a stack in the fast memory, which the caller may not have
+    struct Job { App *app; std::string firmware; std::function<void(std::string)> done; };
+    xTaskCreate([](void *given) {
+        {
+            std::unique_ptr<Job> job(static_cast<Job *>(given));
+            size_t at = 0;
+            auto problem = store_update(*job->app, job->firmware.size(), [&](char *to, size_t most) { memcpy(to, job->firmware.data() + at, most); at += most; return int(most); });
+            job->done(problem ? problem : "");
+        }
+        vTaskDelete(nullptr);
+    }, "install", 8192, new Job{app_, std::move(firmware), std::move(done)}, 3, nullptr);
 }
 
 Json Board::about() {

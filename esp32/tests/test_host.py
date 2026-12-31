@@ -15,6 +15,7 @@ import unittest
 import zoneinfo
 from base64 import b64encode
 from datetime import datetime, timezone
+from hashlib import sha256
 from pathlib import Path
 
 from common import ESP, PASSWORD, ROOT, Site, differences, pages, picture, plugin, read_digits, says
@@ -64,6 +65,7 @@ class CoreTest(unittest.TestCase):
 
 class Running(unittest.TestCase):
     options = ()
+    extra = {}
 
     def setUp(self):
         global port
@@ -73,7 +75,7 @@ class Running(unittest.TestCase):
         self.begin()
 
     def begin(self):
-        self.program = subprocess.Popen([BUILD / 'softkey-host', str(port), self.folder.name, *self.options], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+        self.program = subprocess.Popen([BUILD / 'softkey-host', str(port), self.folder.name, *self.options], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1, env={**os.environ, **self.extra})
         self.said = []
         ready = threading.Event()
 
@@ -252,7 +254,7 @@ class WebsiteTest(Running):
         site.press('soft4', 'soft4', 'soft3')           # nothing happens from here
         about, _ = self.pad()
         self.assertTrue(says(about, {'title': 'Softkey', 'detail': f'{datetime.now(zoneinfo.ZoneInfo("Europe/London")):%H:%M}',
-                                     'lines': ['Wired, 192.0.2.10', 'The website has a password', 'Softkey test']}, ['Back', 'Wi-Fi', 'Password']))
+                                     'lines': ['Wired, 192.0.2.10', 'The website has a password', 'Softkey 0.1.0']}, ['Back', 'Wi-Fi', 'Password']))
         self.tell('key soft3')
         time.sleep(0.2)
         code = read_digits(self.pad()[0])
@@ -425,6 +427,9 @@ class WebsiteTest(Running):
         time.sleep(0.3)
         self.assertTrue(says(site.screen(), {'title': 'Stopwatch', 'big': '0:00'}, ['Back', 'Start']))
 
+    def test_updates_not_set_up(self):
+        self.assertIn("aren't set up yet", self.site.fine('/api/update/check')['problem'])
+
     def test_only_the_hosts_it_listed(self):
         asked = []
 
@@ -501,6 +506,80 @@ class WebsiteTest(Running):
         site.until(lambda: home.states['media_player.kitchen']['attributes']['volume_level'] == 0.45, 'the volume')
         site.until(lambda: self.is_home('Volume 45%'), 'the volume shows')
         self.assertLessEqual(home.most, 4)
+
+
+class UpdateTest(Running):
+    """Checking for updates, with a stand-in for GitHub and a key made here"""
+
+    def setUp(self):
+        self.keys = tempfile.TemporaryDirectory()
+        self.addCleanup(self.keys.cleanup)
+        self.key = f'{self.keys.name}/key.pem'
+        subprocess.run(['openssl', 'genpkey', '-algorithm', 'ed25519', '-out', self.key], check=True)
+        public = subprocess.run(['openssl', 'pkey', '-in', self.key, '-pubout', '-outform', 'DER'], check=True, capture_output=True).stdout[-32:]
+        self.files = files = {}
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                data = files.get(self.path[1:])
+                self.send_response(200 if data is not None else 404)
+                self.end_headers()
+                self.wfile.write(data or b'')
+
+            def log_message(self, *_):
+                pass
+
+        server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.extra = {'SOFTKEY_TEST_KEY': b64encode(public).decode(), 'SOFTKEY_TEST_PLACE': f'http://127.0.0.1:{server.server_port}/'}
+        super().setUp()
+        self.set_up()
+
+    def offer(self, version='0.2.0', firmware=b'new firmware', board='esp32-s3', **more):
+        entry = {'version': version, 'file': 'softkey-esp32.bin', 'sha256': sha256(firmware).hexdigest(), 'size': len(firmware), 'notes': 'Better.', **more}
+        listed = json.dumps({'format': 1, 'platforms': {board: entry}}).encode()
+        path = Path(self.keys.name, 'list')
+        path.write_bytes(listed)
+        signature = subprocess.run(['openssl', 'pkeyutl', '-sign', '-rawin', '-inkey', self.key, '-in', path], check=True, capture_output=True).stdout
+        self.files.update({'softkey-updates.json': listed, 'softkey-updates.json.sig': b64encode(signature), 'softkey-esp32.bin': firmware})
+
+    def after(self, path):
+        self.site.fine(path)
+        return self.site.until(lambda: (now := self.site.get('/api/update/state')[1])['step'] not in ('checking', 'installing') and now, path)
+
+    def test_updates(self):
+        self.assertEqual(Site(port).ask('POST', '/api/update/install', {})[0], 401)
+        self.assertEqual(self.after('/api/update/check')['problem'], 'No updates yet.')
+        self.offer('0.1.0')
+        self.assertEqual(self.after('/api/update/check')['step'], 'latest')
+        self.offer('0.0.9')
+        self.assertEqual(self.after('/api/update/check')['step'], 'latest')
+        self.offer(board='mac')
+        self.assertIn('No updates for this board', self.after('/api/update/check')['problem'])
+        for wrong in ({'file': '../x.bin'}, {'file': 'a/b.bin'}, {'sha256': 'x'}, {'size': 0}, {'size': 1 << 30}, {'version': 'new'}):
+            self.offer(**wrong)
+            self.assertEqual(self.after('/api/update/check')['step'], 'problem', wrong)
+        self.offer()
+        ready = self.after('/api/update/check')
+        self.assertEqual((ready['step'], ready['version'], ready['notes']), ('ready', '0.2.0', 'Better.'))
+        self.assertFalse(any(line.startswith('installed') for line in self.said))       # not until asked
+        self.site.fine('/api/update/install')
+        self.site.until(lambda: f'installed {sha256(b"new firmware").hexdigest()}' in self.said and 'restart' in self.said, 'installed')
+
+    def test_tampering(self):
+        self.offer()
+        good = dict(self.files)
+        self.files['softkey-updates.json'] = good['softkey-updates.json'].replace(b'0.2.0', b'0.3.0')
+        self.assertIn("isn't signed properly", self.after('/api/update/check')['problem'])
+        self.files.pop('softkey-updates.json.sig')
+        self.assertIn("isn't signed properly", self.after('/api/update/check')['problem'])
+        for firmware in (b'evil firmware', b'new_firmware', b''):
+            self.files.update(good, **{'softkey-esp32.bin': firmware})
+            self.assertEqual(self.after('/api/update/check')['step'], 'ready')
+            self.assertIn("wasn't installed", self.after('/api/update/install')['problem'])
+        self.assertFalse(any(line.startswith('installed') for line in self.said))
 
 
 class HotspotTest(Running):

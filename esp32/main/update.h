@@ -1,11 +1,14 @@
 // New versions of this firmware, and going back when one doesn't work
 #pragma once
+#include <functional>
 #include <string>
 
 #include "app.h"
 #include "esp_http_server.h"
 #include "web.h"
 
+/// Checks a new version while storing it, to start next time. Returns what is wrong, or null.
+const char *store_update(softkey::App &app, size_t size, const std::function<int(char *to, size_t most)> &read);
 /// The rest of a POST with the new firmware as its body. Answers it.
 esp_err_t receive_update(httpd_req_t *request, softkey::App &app);
 /// Reads and drops the rest of a request that has been refused

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Gets the two pieces that don't come with ESP-IDF, and checks that they are exactly the ones expected.
+# Gets the pieces that don't come with ESP-IDF, and checks that they are exactly the ones expected.
 set -e
 cd "$(dirname "$0")"
 
@@ -22,4 +22,6 @@ get() {     # where, address, checksum
 get components/quickjs/src https://github.com/quickjs-ng/quickjs/archive/refs/tags/v0.10.1.tar.gz 4e917eea3bb6051a0551fdd3aac45199ff705fa08920c15b824a08c5fbb032e4
 # littlefs for ESP-IDF, so a power cut can't spoil what is stored. MIT and BSD licences.
 get components/littlefs https://components-file.espressif.com/components/joltwallet/littlefs/1.23.4/joltwallet__littlefs-v1.23.4.zip 3b09a6915d6e4fb2618c3869516237a6f197fd8c0f0273906a6ff8752d0a69d0
+# Monocypher, for checking who signed an update. Public domain.
+get components/monocypher/src https://github.com/LoupVaillant/Monocypher/archive/refs/tags/4.0.2.tar.gz bc1ca30b1b2654e4e7daf2492c0d204200e55137f23fda6b7142fd7d523bd6b4
 echo "Ready"

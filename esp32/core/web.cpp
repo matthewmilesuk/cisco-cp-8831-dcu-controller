@@ -210,6 +210,7 @@ WebReply Web::answer(const WebRequest &request) {
         if (path == "/api/screen") return screen(request, false);
         if (path == "/api/zones") return {200, "text/plain", zone_names(), {}};
         if (path == "/api/plugin/found") return pending();
+        if (path == "/api/update/state") return WebReply::json(app_.updater().state());
         if (path == "/api/plugin/picture") {
             auto bitmap = std::make_unique<Bitmap>();
             bool found = false;
@@ -263,6 +264,10 @@ WebReply Web::answer(const WebRequest &request) {
         auto reply = WebReply::json(Json::object());
         reply.headers.emplace_back("Set-Cookie", "softkey=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict");
         return reply;
+    }
+    if (path == "/api/update/check" || path == "/api/update/install") {
+        app_.call([&] { if (path == "/api/update/check") app_.updater().check(false); else app_.updater().install(); });
+        return WebReply::json(app_.updater().state());
     }
     if (path == "/api/restart") {
         app_.post([this] { app_.machine().restart(); });
@@ -379,7 +384,7 @@ WebReply Web::everything() {
                             {"pad", app_.pad_connected()}, {"padRemark", app_.pad_remark()}, {"clock", app_.clock_text()}});
         out.set("settings", Json::object({{"zone", config["zone"].text("Etc/UTC")}, {"timeServer", config["timeServer"].text("pool.ntp.org")}, {"hours", config["hours"].text("24")},
                                           {"contrast", config["contrast"].number(15)}, {"dimAfter", config["dimAfter"].number(15)}, {"usb", config["usb"].text("1cbe:0009")},
-                                          {"webName", config["webName"].text()}, {"hostName", host_name(app_.name())}}));
+                                          {"webName", config["webName"].text()}, {"dailyCheck", config["dailyCheck"].flag()}, {"hostName", host_name(app_.name())}}));
     });
     out.set("network", *Json::parse(wifi("", {}).body));
     return WebReply::json(out);
@@ -570,6 +575,7 @@ WebReply Web::settings(const Json &body) {
         if (has("zone")) { if (zone_rule(body["zone"].text()).empty()) why = "Choose a time zone from the list."; else fresh.set("zone", body["zone"]); }
         if (has("timeServer")) { auto host = host_in(body["timeServer"].text()); if (host.empty()) why = "The time server should be a name or an address."; else fresh.set("timeServer", host); }
         if (has("webName")) { auto text = trim(body["webName"].text()), host = host_in(text); if (!text.empty() && host.empty()) why = "The other name should be like softkey.example.com."; else fresh.set("webName", host); }
+        if (has("dailyCheck")) fresh.set("dailyCheck", body["dailyCheck"].flag());
         if (has("hours")) { auto &hours = body["hours"].text(); if (hours != "12" && hours != "24") why = "The clock is 12 or 24 hours."; else fresh.set("hours", hours); }
         number("contrast", 1, 30, "Contrast");
         number("dimAfter", 0, 10000, "The minutes before it goes dark");

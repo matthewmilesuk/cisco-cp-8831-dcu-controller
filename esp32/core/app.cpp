@@ -127,6 +127,7 @@ void App::tick() {
     int64_t now = platform::now_ms();
     if (on_tick) on_tick();
     network_.tick(now);
+    updater_.tick(now);
     check_question();
     if (code_until_ && now >= code_until_) show_code("");
     std::erase_if(api_alerts_, [&](auto &one) { return one.second.second && now >= one.second.second; });

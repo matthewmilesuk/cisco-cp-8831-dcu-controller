@@ -17,6 +17,7 @@
 #include "pages.h"
 #include "plugin.h"
 #include "script.h"
+#include "updates.h"
 
 namespace softkey {
 
@@ -30,6 +31,9 @@ public:
     virtual void set_usb_id(int /*vendor*/, int /*product*/) {}
     virtual void set_name(const std::string &) {}
     virtual void restart() {}
+    virtual std::string board() { return "esp32-s3"; }     // as the list of updates calls it
+    /// Store new firmware, already checked, then say what went wrong if anything did. From any thread.
+    virtual void install(std::string /*firmware*/, std::function<void(std::string problem)> done) { done("This one can't be updated."); }
     virtual Json about() { return Json::object(); }         // memory and so on, for the website
     virtual void log(const std::string &) {}
 };
@@ -105,6 +109,7 @@ public:
     Network &network() { return network_; }
     Machine &machine() { return machine_; }
     Workers &workers() { return workers_; }
+    Updater &updater() { return updater_; }
     const std::string &version() const { return version_; }
     bool pad_connected() const { return pad_; }
     const std::string &pad_remark() const { return pad_remark_; }
@@ -150,6 +155,7 @@ private:
     Machine &machine_;
     Network network_;
     Workers workers_;
+    Updater updater_{*this};
     Json config_ = Json::object();
     std::vector<std::unique_ptr<Plugin>> plugins_;
     Route route_;
