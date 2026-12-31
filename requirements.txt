@@ -1,0 +1,3 @@
+Pillow>=10.1
+pyusb>=1.2
+psutil      # only for example/system_info.py

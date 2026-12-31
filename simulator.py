@@ -222,7 +222,10 @@ class SimulatedDCU:
             elif command == 0x4a:
                 self.backlight = packet[4] != 0
             elif command == 0x4c:
-                self.contrast = int.from_bytes(packet[4:6], 'little')
+                level = int.from_bytes(packet[4:6], 'little')
+                if not 1 <= level <= 30:
+                    raise ProtocolError(f'contrast {level} is not in 1 to 30')
+                self.contrast = level
             elif command == 0x50:
                 self.led = packet[4:8]
             elif command == 0x11:

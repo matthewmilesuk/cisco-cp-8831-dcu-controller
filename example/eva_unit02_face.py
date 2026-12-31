@@ -1,43 +1,24 @@
-#!/usr/bin/python3
-from PIL import Image
-from cisco_8831_dcu import CiscoDCU, WIDTH, HEIGHT
+#!/usr/bin/env python3
+"""Show a picture on the Cisco 8831 DCU, and leave it there"""
+import sys
+from pathlib import Path
 
-def load_png_for_lcd(path):
-    """
-    Load a PNG and convert it to a 1-bit image sized for the Cisco LCD.
-    """
-   # img = Image.open(path)
+from PIL import Image, ImageOps
 
-    img = Image.open(path).convert("L")
-    img = img.resize((WIDTH, HEIGHT), Image.Resampling.LANCZOS)
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
 
-    # threshold to 1-bit
-    img = img.convert("1", dither=Image.Dither.NONE)
-
-    img = Image.eval(img, lambda x: 255 - x)
-
-    return img
+from cisco_8831_dcu import HEIGHT, WIDTH, CiscoDCU
 
 
-def main():
-    png_path = "eva_unit02_face.png"
+def load_image(path):
+    """Fit any picture to the screen, as 1-bit with dark pixels set"""
+    with Image.open(path) as img:
+        img = img.convert('L').resize((WIDTH, HEIGHT), Image.Resampling.LANCZOS)
+    return ImageOps.invert(img).convert('1', dither=Image.Dither.NONE)
 
-    # Convert image
-    img = load_png_for_lcd(png_path)
 
-    # Send to device
+if __name__ == '__main__':
+    picture = load_image(HERE / 'eva_unit02_face.png')
     with CiscoDCU() as dcu:
-        dcu.debug(True)
-
-        # Optional setup tweaks
-        dcu.lcd.backlight(1)
-
-        # Push image to screen
-        dcu.lcd.screen(img)
-
-        print("Image sent. Exiting.")
-
-        dcu.close()
-
-if __name__ == "__main__":
-    main()
+        dcu.lcd.screen(picture)
