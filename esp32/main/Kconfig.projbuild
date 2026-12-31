@@ -6,6 +6,14 @@ menu "Softkey"
         bool "Made-up Wi-Fi networks, for QEMU"
         depends on !SOFTKEY_WIFI
         default n
+    config SOFTKEY_BLUETOOTH
+        bool "Set up Wi-Fi over Bluetooth too"
+        depends on SOFTKEY_WIFI && BT_NIMBLE_ENABLED
+        default y
+    config SOFTKEY_PRETEND_BLUETOOTH
+        bool "The same messages as over Bluetooth, but on port 8032, for QEMU"
+        depends on SOFTKEY_PRETEND_WIFI
+        default n
     config SOFTKEY_PRETEND_PAD
         bool "Pretend dial pad, worked from the console"
         default n

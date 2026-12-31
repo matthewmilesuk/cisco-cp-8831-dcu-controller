@@ -7,6 +7,7 @@ It has no Wi-Fi and no USB, as QEMU doesn't. Those need a real board.
 """
 import http.client
 import http.server
+import json
 import os
 import random
 import shutil
@@ -37,7 +38,7 @@ class BoardTest(unittest.TestCase):
         cls.qemu = subprocess.Popen(
             ['timeout', '-k', '2', '900', 'qemu-system-xtensa', '-machine', 'esp32s3', '-m', '8M', '-accel', 'tcg,thread=single',
              '-nographic', '-monitor', 'none', '-serial', f'unix:{console},server,nowait', '-drive', f'file={cls.folder.name}/flash.bin,if=mtd,format=raw',
-             '-nic', f'user,model=open_eth,hostfwd=tcp:127.0.0.1:{cls.port}-:80'],
+             '-nic', f'user,model=open_eth,hostfwd=tcp:127.0.0.1:{cls.port}-:80,hostfwd=tcp:127.0.0.1:{cls.port + 10000}-:8032'],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         cls.lines = []
         cls.console = socket.socket(socket.AF_UNIX)
@@ -142,6 +143,53 @@ class BoardTest(unittest.TestCase):
         network = self.site.get('/api/wifi')[1]
         self.assertEqual((network['wifi'], network['kind']), ('Home', 'wired'))
         self.assertFalse(any('horse' in line for line in self.lines))
+
+    def test_3c_bluetooth(self):
+        """The messages that a phone app sends, from Espressif's own client"""
+        try:
+            from provision import Phone
+        except (ImportError, KeyError):
+            self.skipTest('needs IDF_PATH, protobuf and cryptography')
+        import cv2
+        import numpy
+
+        def code():
+            shown = self.pad()[0].convert('L').point(lambda v: 255 - v)
+            said, *_ = cv2.QRCodeDetector().detectAndDecode(numpy.array(shown.resize((1188, 486), 0)))
+            return json.loads(said)['pop'] if said.startswith('{') else None
+
+        def press(*keys):
+            for key in keys:
+                self.tell(f'key {key}')
+                time.sleep(0.3)
+        press('ok', 'soft4', 'soft4', 'soft2', 'soft3')
+        first = self.site.until(code, 'the code', 20)
+        self.assertEqual(json.loads(Phone(self.port + 10000).ask('proto-ver', b'?'))['prov']['sec_ver'], 2)
+        for wrong in range(3):
+            with self.assertRaises(PermissionError):
+                Phone(self.port + 10000).start(f'{(int(first) + 1 + wrong) % 1000000:06}')
+        self.site.until(lambda: says(self.pad()[0], {'title': 'Bluetooth', 'big': 'Turned off', 'lines': ['Too many wrong codes were tried']}, ['Back', 'New code']), 'it stops')
+        with self.assertRaises(OSError):
+            Phone(self.port + 10000).start(first)        # even with the right one
+        press('soft2')
+        second = self.site.until(code, 'another code', 20)
+        self.assertNotEqual(first, second)
+        phone = Phone(self.port + 10000)
+        with self.assertRaises(PermissionError):
+            phone.ask('prov-config', b'\x08\x02')     # nothing without the code
+        phone = Phone(self.port + 10000)
+        phone.start(second)
+        self.assertEqual(phone.networks(), [('Home', 'WPA2_PSK'), ('Café'.encode().decode('latin-1'), 'Open'), ('Neighbour <b>5G</b>', 'WPA2_PSK'), ('A network with a name of 32 bits', 'WPA2_PSK'), ('Attic', 'WPA2_PSK')])
+        self.assertFalse(phone.join('Home', 'short'))
+        self.assertTrue(phone.join('Home', 'wrong horse'))
+        self.site.until(lambda: phone.how() == 'failed', 'it says so')
+        self.assertTrue(phone.join('Home', 'correct horse'))
+        self.site.until(lambda: phone.how() == 'connected', 'it works')
+        self.assertNotIn(b'horse', phone.sent)
+        self.assertNotIn(second.encode(), phone.sent)
+        self.site.until(lambda: any('bluetooth: Stopped' in line for line in self.lines[-60:]), 'off by itself', 20)
+        press('soft1')
+        self.assertFalse(any(secret in line for line in self.lines if not line.startswith('screen ') for secret in (first, second, 'horse')))
 
     def test_4_plugins(self):
         site = self.site

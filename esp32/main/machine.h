@@ -21,6 +21,9 @@ public:
     void open_hotspot(const std::string &name, const std::string &password) override;
     void close_hotspot() override;
     void scan() override;
+    bool has_bluetooth() override;
+    void open_bluetooth(const std::string &name, const std::string &code) override;
+    void close_bluetooth() override;
     void set_time_server(const std::string &host) override;
     void set_usb_id(int vendor, int product) override { usb_id = vendor << 16 | product; }
     void set_name(const std::string &name) override;
@@ -41,12 +44,13 @@ private:
     void start_wired();
     void start_wifi();
     void wifi_mode();
+    void wifi_sleep();
     void start_time();
     void on_event(esp_event_base_t base, int32_t id, void *data);
 
     softkey::App *app_ = nullptr;
     esp_netif_t *wired_ = nullptr, *wifi_ = nullptr, *hotspot_netif_ = nullptr;
-    bool joined_ = false, hotspot_ = false, wifi_started_ = false, time_started_ = false;
+    bool joined_ = false, hotspot_ = false, wifi_started_ = false, bluetooth_ = false, time_started_ = false;
     std::string time_server_, name_;
     temperature_sensor_handle_t warmth_ = nullptr;
 };

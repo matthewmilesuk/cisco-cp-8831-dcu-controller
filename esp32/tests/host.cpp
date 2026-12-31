@@ -134,6 +134,12 @@ struct Pretend : Machine {
     void open_hotspot(const std::string &name, const std::string &password) override { log("wifi: hotspot " + name + " " + password); }
     void close_hotspot() override { log("wifi: hotspot closed"); }
     void scan() override { later(500, [this] { app->network().scanned(pretend::places()); }); }
+    bool has_bluetooth() override { return true; }
+    void open_bluetooth(const std::string &name, const std::string &code) override {
+        log("bluetooth: open " + name);     // and never the code
+        later(300, [=, this] { app->network().bluetooth(code, Network::Open); });
+    }
+    void close_bluetooth() override { log("bluetooth: closed"); }
     void install(std::string firmware, std::function<void(std::string)> done) override { log("installed " + hex(platform::sha256(firmware))); done(""); }
     void restart() override { log("restart"); }
     Json about() override { return Json::object({{"board", "This computer"}, {"freeMemory", 7.1e6}, {"totalMemory", 8.3e6}, {"storage", 8.2e6}, {"storageUsed", 9e4}, {"seconds", double(platform::now_ms() / 1000)}, {"dns", Json::list({"192.0.2.1"})}, {"timeAgo", 150}}); }
@@ -241,6 +247,11 @@ int main(int count, char **values) {
                                               x > 0.6 && x < 0.606 ? History::Lost : x > 0.84 && x < 0.87 ? History::Weak : History::Good);
                     }
                 });
+            } else if (line == "wrong codes") {
+                app.call([&] { app.network().bluetooth(app.network().bluetooth_code(), Network::Refused); });
+            } else if (starts_with(line, "from the app ")) {       // NAME/PASSWORD
+                auto what = line.substr(13);
+                app.call([&] { app.network().bluetooth_guest(true); app.network().try_wifi({what.substr(0, what.find('/')), what.substr(what.find('/') + 1)}, platform::now_ms()); });
             } else if (line == "tried") {
                 app.call([&] { machine.log("tried " + machine.tried); });
             } else if (line == "wired" || line == "unwired") {

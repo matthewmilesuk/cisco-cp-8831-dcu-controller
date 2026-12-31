@@ -631,7 +631,7 @@ class WifiTest(Running):
         # Another that doesn't work changes nothing
         self.keys('soft4', 'soft4', 'soft2')
         time.sleep(0.8)
-        self.keys('up', 'ok', *keys_for('whatever1')[0], 'soft4')
+        self.keys('up', 'up', 'ok', *keys_for('whatever1')[0], 'soft4')
         self.shows({'title': 'Attic', 'big': 'Not joined', 'lines': ["It couldn't be found. Is it in range?", 'Still set to use Home']}, failed)
         self.assertEqual(self.saved()['name'], 'Home')
         self.site.until(lambda: self.wifi()['kind'] == 'wifi', 'back on the one that works')
@@ -644,15 +644,16 @@ class WifiTest(Running):
         self.keys('soft1', 'down', 'down', 'ok')                    # Café, which has no password
         self.shows({'title': 'Joined Café', 'big': '192.0.2.77', 'lines': ['Open that in a web browser', 'on a phone or computer']}, ['Done'])
         self.assertEqual(self.saved(), {'name': 'Café', 'password': ''})
-        self.keys('soft1', 'soft4', 'soft4', 'soft2', 'soft3', *keys_for('Hidden')[0], 'soft4', *keys_for('~`|\\ aZ9')[0], 'soft4')
+        self.keys('soft1', 'soft4', 'soft4', 'soft2', 'up', 'ok', *keys_for('Hidden')[0], 'soft4', *keys_for('~`|\\ aZ9')[0], 'soft4')
         self.site.until(lambda: self.saved()['name'] == 'Hidden', 'the hidden one')
         self.assertEqual(self.saved()['password'], '~`|\\ aZ9')
 
     def test_every_character(self):
         """All of printable ASCII, through the real keys, 63 at a time"""
         every = ''.join(map(chr, range(32, 127)))
+        self.keys('up')         # to "Another network"
         for part in (every[:48], every[48:]):
-            self.keys('soft3', '2', 'soft4', *keys_for(part)[0], 'soft3')
+            self.keys('ok', '2', 'soft4', *keys_for(part)[0], 'soft3')
             time.sleep(0.2)
             count = len(self.said)
             self.keys('soft4')
@@ -686,7 +687,7 @@ class WifiTest(Running):
         self.keys('soft4', 'soft4', 'soft2')
         key = self.site.fine('/api/apikey/make', {'name': 'Test'})['key']
         private = {'title': 'Look at the dial pad', 'big': 'Private', 'lines': ['It is showing something meant only', 'for whoever is in front of it.']}
-        for keys in ((), ('ok', '2', 'soft3'), ('soft1', 'soft4')):
+        for keys in ((), ('ok', '2', 'soft3'), ('soft1', 'soft4'), ('soft1', 'soft3')):
             self.keys(*keys)
             time.sleep(0.2)
             self.assertTrue(says(self.site.screen(), private))
@@ -700,16 +701,52 @@ class WifiTest(Running):
         self.shows({'title': 'Home', 'big': 'It works', 'lines': ["It's saved for when the cable is out"]}, ['Done'])
         self.assertEqual((self.wifi()['kind'], self.saved()['name']), ('wired', 'Home'))
 
-    def test_with_a_phone(self):
-        """The hotspot, whose QR code is read here the way a phone would"""
-        self.keys('soft4')
-        name, password = self.site.until(lambda: next((line.split()[2:] for line in self.said if line.startswith('wifi: hotspot Softkey')), None), 'the hotspot')
+    def read_qr(self):
         shown = self.pad()[0].convert('L').point(lambda v: 255 - v)
         for scale in (1, 3):
             said, *_ = cv2.QRCodeDetector().detectAndDecode(numpy.array(shown.resize((396 * scale, 162 * scale), 0)))
             if said:
-                break
-        self.assertEqual(said, f'WIFI:T:WPA;S:{name};P:{password};;')
+                return said
+
+    def bluetooth(self, *keys):
+        """Turns it on, and returns the code on the screen, from both its digits and its QR code"""
+        self.keys(*keys)
+        code = json.loads(self.site.until(self.read_qr, 'its QR code'))
+        name = code.pop('name')
+        self.assertRegex(name, '^PROV_Softkey-....$')
+        self.assertIn(f'bluetooth: open {name}', self.said)
+        digits = code.pop('pop')
+        self.assertEqual(code, {'ver': 'v1', 'username': 'wifiprov', 'transport': 'ble'})
+        self.assertRegex(digits, '^[0-9]{6}$')
+        return digits
+
+    def test_over_bluetooth(self):
+        """Its pages. The messages themselves are tried in test_qemu.py."""
+        first = self.bluetooth('soft3')
+        self.tell('wrong codes')
+        self.shows({'title': 'Bluetooth', 'big': 'Turned off', 'lines': ['Too many wrong codes were tried']}, ['Back', 'New code'])
+        self.assertEqual(self.said.count('bluetooth: closed'), 1)
+        second = self.bluetooth('soft2')
+        self.assertNotEqual(first, second)
+        self.keys('soft1')                                          # going back turns it off
+        self.site.until(lambda: self.said.count('bluetooth: closed') == 2, 'off')
+        third = self.bluetooth('soft3')
+        self.tell('from the app Home/wrong horse')
+        self.site.until(lambda: self.wifi()['problem'], 'it fails')
+        self.assertEqual(self.said.count('bluetooth: closed'), 2)   # so it can be tried again
+        self.assertIsNone(self.saved())
+        self.tell('from the app Home/correct horse')
+        self.shows({'title': 'Joined Home', 'big': '192.0.2.77', 'lines': ['Open that in a web browser', 'on a phone or computer']}, ['Done'])
+        self.keys('soft1')
+        self.site.until(lambda: self.said.count('bluetooth: closed') == 3, 'off by itself', 12)
+        self.assertEqual(self.saved(), {'name': 'Home', 'password': 'correct horse'})
+        self.assertFalse(any(code in line for line in self.said for code in (first, second, third, 'horse') if not line.startswith('screen ')))
+
+    def test_with_a_phone(self):
+        """The hotspot, whose QR code is read here the way a phone would"""
+        self.keys('soft4')
+        name, password = self.site.until(lambda: next((line.split()[2:] for line in self.said if line.startswith('wifi: hotspot Softkey')), None), 'the hotspot')
+        self.assertEqual(self.read_qr(), f'WIFI:T:WPA;S:{name};P:{password};;')
         site = self.site
         # A phone looking for a website it knows is sent to this one
         status, headers, _ = site.ask('GET', '/generate_204', headers={'Host': 'connectivitycheck.example'})

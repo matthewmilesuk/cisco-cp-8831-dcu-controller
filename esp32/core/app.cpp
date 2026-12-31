@@ -185,7 +185,7 @@ void App::watch_network(int64_t now) {
             was_on_ = kind;
             was_lost_ = false;
         } else {
-            say(History::Look, "The new Wi-Fi didn't work");
+            if (!network_.trial_problem().empty()) say(History::Look, "The new Wi-Fi didn't work");
             settling_until_ = now + 30 * SECOND;       // it goes back to the one before
         }
         had_worked_ = network_.successes();

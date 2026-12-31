@@ -25,6 +25,10 @@ public:
     virtual void open_hotspot(const std::string &name, const std::string &password) = 0;
     virtual void close_hotspot() = 0;
     virtual void scan() = 0;
+    virtual bool has_bluetooth() { return false; }
+    /// For a phone app that already knows how. The code locks what is sent. See docs/bluetooth.md.
+    virtual void open_bluetooth(const std::string & /*name*/, const std::string & /*code*/) {}
+    virtual void close_bluetooth() {}
 };
 
 class Network {
@@ -32,6 +36,8 @@ public:
     struct Wifi { std::string name, password; };
     static constexpr const char *HOTSPOT_ADDRESS = "192.168.4.1";
     enum Kind { Offline, Wired, Wireless };
+    enum Bluetooth { Off, Opening, Open, Refused, Broken };     // Refused is after too many wrong codes
+    static constexpr int WRONG_CODES = 3;
 
     Network(Radio &radio, std::string hotspot_name, std::function<void(const Wifi &)> save) : radio_(radio), hotspot_name_(std::move(hotspot_name)), save_(std::move(save)) {}
 
@@ -44,6 +50,8 @@ public:
     void lost(const std::string &why, int64_t now, const std::string &name = "");      // left, or could not join. With the name, old news is ignored.
     void scanned(std::vector<WifiPlace> places);                // any order, and a name can be there twice
     void guests(int count) { guests_ = count; }                 // on the hotspot
+    void bluetooth(const std::string &code, Bluetooth now);     // the code says which time it was, so old news is ignored
+    void bluetooth_guest(bool there) { bluetooth_guest_ = there; }
 
     // What the person asked for
     void look(int64_t now);
@@ -52,6 +60,8 @@ public:
     void give_up(int64_t now) { if (is_trying()) end_trial("", now); }
     void set_up(int64_t now);                                   // open the hotspot now
     void end_set_up();                                          // close it, unless it has just done its job and is about to
+    void open_bluetooth(int64_t now);                           // with a new code
+    void end_bluetooth();                                       // the same, unless it has just done its job
     void attend(int64_t now) { attended_until_ = now + 120000; }    // someone is choosing, so don't take the radio away to try again
     void rest();                                                // radio off and stay off, for leaving a test board alone
 
@@ -67,12 +77,18 @@ public:
     bool is_hotspot() const { return hotspot_; }
     const std::string &hotspot_name() const { return hotspot_name_; }
     const std::string &hotspot_password() const { return hotspot_password_; }
+    bool can_bluetooth() const { return radio_.has_bluetooth(); }
+    Bluetooth bluetooth() const { return bluetooth_; }
+    bool has_bluetooth_guest() const { return bluetooth_guest_; }
+    std::string bluetooth_name() const { return "PROV_" + hotspot_name_; }     // what Espressif's app looks for
+    const std::string &bluetooth_code() const { return bluetooth_code_; }
     const std::vector<WifiPlace> &places() const { return places_; }
     bool is_scanning() const { return scanning_; }
 
 private:
     void join(const Wifi &wifi, int64_t now);
     void close();
+    void close_bluetooth(Bluetooth now);
     void end_trial(const std::string &problem, int64_t now);
 
     Radio &radio_;
@@ -81,6 +97,10 @@ private:
     Wifi saved_, trial_;
     std::vector<WifiPlace> places_;
     bool hotspot_ = false, scanning_ = false, joining_ = false, resting_ = false;
+    Bluetooth bluetooth_ = Off;
+    std::string bluetooth_code_;
+    bool bluetooth_guest_ = false;
+    int64_t bluetooth_until_ = 0;
     int guests_ = 0, successes_ = 0;
     int64_t offline_since_ = 0, joining_since_ = 0, close_at_ = 0, scan_since_ = 0, attended_until_ = 0, trial_worked_at_ = -1;
 };
