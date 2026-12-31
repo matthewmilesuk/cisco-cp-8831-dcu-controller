@@ -149,32 +149,15 @@ public enum PluginLink {
 
     // MARK: Downloading
 
-    private final class Watcher: NSObject, URLSessionTaskDelegate {
-        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest: URLRequest) async -> URLRequest? {
-            newRequest.url.map { (try? check($0)) != nil } == true ? newRequest : nil
-        }
-    }
-
     @Sendable static func download(_ url: URL, limit: Int) async throws -> (data: Data, from: URL) {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = 20
-        configuration.timeoutIntervalForResource = 60
-        let session = URLSession(configuration: configuration, delegate: Watcher(), delegateQueue: nil)
-        defer { session.invalidateAndCancel() }
-        let (bytes, reply) = try await session.bytes(from: url)
-        guard let reply = reply as? HTTPURLResponse, let from = reply.url else { throw PlainError("There was no reply.") }
-        switch reply.statusCode {
-        case 200: break
+        let reply: Download.Reply
+        do { reply = try await Download.get(url, limit: limit) { (try? check($0)) != nil } } catch is Download.TooBig { throw PlainError("It is too big for a plugin.") }
+        switch reply.status {
+        case 200: return (reply.data, reply.from)
         case 300...399: throw PlainError("That link leads to one that isn't https, so it wasn't followed.")
         case 403 where url.host() == "api.github.com", 429: throw PlainError("GitHub has had too many requests from here. Try again in an hour.")
         case 404: throw PlainError("Nothing was found at that link. A private one can't be used.")
-        default: throw PlainError("The website replied with error \(reply.statusCode).")
+        default: throw PlainError("The website replied with error \(reply.status).")
         }
-        var data = Data()
-        for try await byte in bytes {
-            data.append(byte)
-            guard data.count <= limit else { throw PlainError("It is too big for a plugin.") }
-        }
-        return (data, from)
     }
 }

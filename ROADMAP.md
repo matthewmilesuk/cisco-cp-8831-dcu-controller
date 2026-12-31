@@ -46,7 +46,7 @@ V01, V02 and V03 units are on their way. For each one:
 ## Next: updates, on every version
 - [ ] Check for Updates, which looks at this project's releases and only when you ask, unless you turn on a daily check
 - [ ] Signed updates, so only a real one can be installed
-- [ ] Mac: updates itself, with no administrator needed
+- [x] Mac: updates itself, with no administrator needed. Waiting for a key and a first release.
 - [ ] Linux: says when there is one, with one command to install it
 - [ ] ESP32: a button on its website, and back to the old one if the new one doesn't start
 

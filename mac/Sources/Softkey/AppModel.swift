@@ -32,6 +32,8 @@ private struct Saved: Codable {
     var clock = AppModel.ClockStyle.system
     var volumeKeys = true
     var muteKey = true
+    var checksDaily = false
+    var checked = Date.distantPast  // for updates
     var refused: Set<String> = []   // plugins that may not have keys from any page
     var links: [String: String] = [:]   // where plugins came from, if from a link
 
@@ -44,6 +46,7 @@ private struct Saved: Codable {
         try read(.contrast, &contrast); try read(.extraIDs, &extraIDs); try read(.dimAfter, &dimAfter)
         try read(.clock, &clock); try read(.volumeKeys, &volumeKeys); try read(.muteKey, &muteKey)
         try read(.refused, &refused); try read(.links, &links)
+        try read(.checksDaily, &checksDaily); try read(.checked, &checked)
     }
 }
 
@@ -74,10 +77,16 @@ final class AppModel {
 
     #if DEBUG
     /// Design pictures are taken with settings of their own, so yours are left alone
-    static let folder = CommandLine.arguments.contains("--snapshots") ? URL.temporaryDirectory.appending(path: "softkey-pictures-\(UUID().uuidString)") : URL.applicationSupportDirectory.appending(path: "Softkey")
+    static let folder = CommandLine.arguments.contains("--snapshots") ? URL.temporaryDirectory.appending(path: "softkey-pictures-\(UUID().uuidString)") : usualFolder
     #else
-    static let folder = URL.applicationSupportDirectory.appending(path: "Softkey")
+    static let folder = usualFolder
     #endif
+    /// A test copy with another ID has settings of its own too
+    private static var usualFolder: URL {
+        let id = Bundle.main.bundleIdentifier ?? official
+        return URL.applicationSupportDirectory.appending(path: id == official ? "Softkey" : id)
+    }
+    private static let official = "io.github.matthewmilesuk.softkey"
     static let pluginFolder = folder.appending(path: "Plugins")
     private static let file = folder.appending(path: "settings.json")
 
@@ -202,6 +211,16 @@ final class AppModel {
         on(workspace, NSWorkspace.screensDidWakeNotification.rawValue) { $0.wake() }
         on(DistributedNotificationCenter.default(), "com.apple.screenIsLocked") { $0.setLocked(true) }
         on(DistributedNotificationCenter.default(), "com.apple.screenIsUnlocked") { $0.setLocked(false) }
+    }
+
+    // MARK: Updates
+
+    let updating = Updating()
+    var checksDaily: Bool { get { _ = savedVersion; return saved.checksDaily } set { saved.checksDaily = newValue; save() } }
+    func checkForUpdates(quietly: Bool = false) {
+        saved.checked = Date()
+        save()
+        updating.look(quietly: quietly)
     }
 
     // MARK: Volume and microphone
@@ -464,6 +483,7 @@ final class AppModel {
     }
 
     private func tick() {
+        if saved.checksDaily, abs(Date().timeIntervalSince(saved.checked)) > 86400 { checkForUpdates(quietly: true) }
         checkQuestion()
         if case .page(let page) = route, let every = plugin(of: page)?.manifest.pages.first(where: { $0.id == page.page })?.refresh,
            Date().timeIntervalSince(refreshed[page] ?? .distantPast) >= max(every, 1) - 0.2 { refresh(page) }

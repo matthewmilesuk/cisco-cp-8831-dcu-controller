@@ -32,6 +32,10 @@ struct SettingsView: View {
                 Toggle("Volume Keys Change the Mac’s Volume", isOn: $model.volumeKeys)
                 Toggle("Mute Key Mutes the Microphone", isOn: $model.muteKey)
             } header: { Text("Keys") } footer: { Text("These work from any page. Turn one off to let plugins use that key instead.") }
+            Section {
+                LabeledContent("Version \(Updating.version)") { UpdateButton() }
+                Toggle("Check Every Day", isOn: $model.checksDaily)
+            } header: { Text("Updates") } footer: { Text("Softkey looks at this project’s releases on GitHub. Nothing is installed until you say so.") }
         }
         .formStyle(.grouped).frame(width: 460).fixedSize(horizontal: false, vertical: true)
         .onAppear { opensAtLogin = SMAppService.mainApp.status == .enabled }
