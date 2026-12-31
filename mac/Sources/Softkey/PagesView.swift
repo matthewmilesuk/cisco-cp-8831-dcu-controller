@@ -112,18 +112,52 @@ struct PluginSettings: View {
     @Environment(AppModel.self) private var model
     let plugin: Plugin
     var title: String?
+    private var calendar: CalendarPlugin? { plugin.inside as? CalendarPlugin }
     var body: some View {
         Section(title ?? plugin.manifest.name) {
-            ForEach(plugin.manifest.settings ?? [], id: \.key) { SettingField(plugin: plugin, setting: $0).id("\(plugin.id)/\($0.key)") }
+            ForEach(plugin.manifest.settings ?? [], id: \.key) { setting in
+                if let calendar, setting.key == CalendarPlugin.skip { CalendarChoices(plugin: plugin, calendar: calendar, setting: setting) }
+                else { SettingField(plugin: plugin, setting: setting).id("\(plugin.id)/\(setting.key)") }
+            }
             if let keys = plugin.manifest.everywhereKeys {
                 Toggle("Use \(keys) on Every Page", isOn: Binding { model.mayUseKeys(plugin) } set: { model.setMayUseKeys(plugin, $0) })
             }
             LabeledContent("Status") {
                 switch plugin.status {
+                case .running where calendar?.access == .refused: Label("No access", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                case .running where calendar?.access == .notAsked: Text("Waiting for your answer")
                 case .running: Label("Running", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
                 case .off: Text("Off")
                 case .stopped(let why): Label(why, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                 }
+            }
+        }
+    }
+}
+
+/// A switch for each calendar, or what to do if they can't be seen
+struct CalendarChoices: View {
+    @Environment(AppModel.self) private var model
+    let plugin: Plugin
+    let calendar: CalendarPlugin
+    let setting: Manifest.Setting
+
+    private var skipped: [String] { model.setting(setting, of: plugin).split(separator: "\n").map(String.init) }
+
+    var body: some View {
+        if plugin.status == .off {
+            Text("Turn it on to choose your calendars. macOS will ask if Softkey may see them.").foregroundStyle(.secondary)
+        } else if calendar.access == .refused {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Softkey isn’t allowed to see your calendars. In Privacy & Security, choose Calendars and give Softkey full access. It only reads them.").fixedSize(horizontal: false, vertical: true)
+                Button("Open Calendar Privacy Settings") { NSWorkspace.shared.open(MacCalendars.settings) }
+            }.padding(.vertical, 4)
+        } else {
+            if !calendar.calendars.isEmpty { Text("Calendars to Show").foregroundStyle(.secondary) }
+            ForEach(calendar.calendars) { one in
+                Toggle(one.name, isOn: Binding { !skipped.contains(one.id) } set: { show in
+                    model.change(setting, of: plugin, to: (skipped.filter { $0 != one.id } + (show ? [] : [one.id])).joined(separator: "\n"))
+                })
             }
         }
     }

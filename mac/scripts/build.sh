@@ -4,7 +4,7 @@
 #   scripts/build.sh debug    a debug app only
 set -e
 cd "${0:h}/.."
-version=0.4.0
+version=0.5.0
 kind=release; [[ $1 == debug ]] && kind=debug
 
 swift build -c $kind --arch arm64 --product Softkey
@@ -42,6 +42,7 @@ cat > $app/Contents/Info.plist <<PLIST
     <key>LSMinimumSystemVersion</key><string>26.0</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
     <key>NSLocalNetworkUsageDescription</key><string>Plugins you turn on, such as Servers or Home Assistant, can reach devices on your network.</string>
+    <key>NSCalendarsFullAccessUsageDescription</key><string>So the dial pad can show what’s next and how long until it starts. Softkey only reads your calendars, and nothing leaves this Mac.</string>
     <key>NSAppleEventsUsageDescription</key><string>Now Playing shows the track in Music or Spotify, and lets the keys control it.</string>
     <key>NSHighResolutionCapable</key><true/>
 </dict></plist>

@@ -22,7 +22,7 @@ The Cisco 8831 conference phone has a separate dial pad on a cable: a crisp 396 
 | :--- | :--- |
 | **[Mac app](mac/README.md)** | A native app for Apple silicon. Clock, timer, stopwatch, world clock and your Mac's address out of the box, and the volume and mute keys work from any page. |
 | **[Linux service](linux/README.md)** | Gives a server a face: its name, address and health, with nothing to set up. |
-| **[Plugins](plugins/README.md)** | Everything else is optional. Servers, Now Playing and Home Assistant are included, and you can write your own in JavaScript or any other language. The same ones run on Mac and Linux. |
+| **[Plugins](plugins/README.md)** | Everything else is optional. Servers, Now Playing, Home Assistant and, on the Mac, Calendar are included, and you can write your own in JavaScript or any other language. The same ones run on Mac and Linux. |
 | **[Python driver](PYTHON.md)** | One small file, for your own project. |
 | **[Simulator](PYTHON.md#trying-it-without-the-hardware)** | Try all of it without owning a dial pad. The Mac app has one built in too. |
 
