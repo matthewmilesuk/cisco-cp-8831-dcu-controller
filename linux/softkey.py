@@ -42,6 +42,7 @@ USUAL_KEYS = {'soft1': 'this-computer/load', 'soft2': 'clock/clock', 'soft3': 'c
               '1': 'clock/world', '2': 'clock/stopwatch'}
 HEALTH_EVERY = 30           # seconds
 RESTART_AFTER = 60          # seconds before a stopped plugin is tried again
+ANSWER_FOR = 5              # seconds that what a volume key did can show over another page
 FIND_EVERY = 2              # seconds between looks for a dial pad
 CONFIRM_WITHIN = 15         # seconds to type the code
 NOT_DONE_FOR = 3            # seconds to say that nothing was done
@@ -108,7 +109,11 @@ class Config:
         """Plugins get every setting as text"""
         def text(value):
             return ('true' if value else 'false') if isinstance(value, bool) else str(value).strip('\n')
-        return {key: text(value) for key, value in self.chosen(plugin).items() if key != 'on'}
+        return {key: text(value) for key, value in self.chosen(plugin).items() if key not in ('on', 'everywhere')}
+
+    def has_everywhere(self, plugin, key):
+        """Whether it gets this key from any page. You can refuse with everywhere = false."""
+        return key in plugin.everywhere and self.is_on(plugin) and self.chosen(plugin).get('everywhere', True) is True
 
     def remarks(self, found):
         """Things in the file that will not do what someone hoped"""
@@ -198,6 +203,7 @@ class Softkey:
         self.is_dim = False
         self.last_use = time.monotonic()
         self._refreshed = 0
+        self._answering = None, 0   # who last had a key from any page, and until when its alert shows on any page
         self._retry = {}
         self._stopping = threading.Event()
 
@@ -353,6 +359,10 @@ class Softkey:
     def press(self, key):
         was_dim = self.is_dim
         self.wake()
+        for plugin in self.plugins:
+            if plugin.is_running and self.config.has_everywhere(plugin, key):
+                self._answering = plugin, time.monotonic() + ANSWER_FOR
+                return plugin.send({'type': 'key', 'page': None, 'key': key})
         if was_dim:
             return          # the first press only lights it, so nothing is pressed blind
         if key == 'ok':
@@ -430,15 +440,17 @@ class Softkey:
             return self.question.picture()
         if self.route == 'home':
             return self.home()
+        answering, until = self._answering
+        note = answering.alert if answering and time.monotonic() < until else None
         if self.route == 'more':
             tiles = [{'text': self.name_on(str(n))} for n in range(1, 10)]
-            return pages.draw({'tiles': tiles}, ['Back', '', '', ''])
+            return pages.draw({'tiles': tiles}, ['Back', '', '', ''], note)
         plugin, page = self.route
         content = plugin.pages.get(page)
         if content is None:
             content = {'title': plugin.page_info[page].get('name'), 'lines': [plugin.problem or 'Loading']}
         try:
-            return pages.draw(content, ['Back', *pages.list_of(content.get('keys'), 3)])
+            return pages.draw(content, ['Back', *pages.list_of(content.get('keys'), 3)], note)
         except (ValueError, TypeError, OSError) as e:
             log.warning('%s: could not draw its page: %s', plugin.name, e)
             return pages.draw({'title': plugin.name, 'lines': ['Could not draw this page']}, ['Back'])

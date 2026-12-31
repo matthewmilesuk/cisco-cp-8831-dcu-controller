@@ -81,6 +81,21 @@ Put the plugin's folder in `/etc/softkey/plugins` and turn it on in the settings
 
 Passwords and keys for plugins go in the settings file, which only root and Softkey can read. Other plugins run as the same user, so they could read it too.
 
+### Plugins in JavaScript
+A plugin with `"script"` in its `plugin.json` is the kind that also runs on an ESP32. Here it needs Node.js, which isn't installed until you want it, as it's fairly big:
+
+```
+sudo apt install nodejs
+```
+
+Node is the only suitable JavaScript engine that both Debian 12 and 13 have as a package. QuickJS, which the ESP32 uses, only arrives in Debian 13.
+
+- **It can only go where it says.** `hosts` in `plugin.json` lists the places it may contact, and that's checked again if one sends it elsewhere. It has no way to open files or start programs. This keeps honest plugins honest, but Node doesn't promise to hold a hostile one, so still read them first.
+- **It's stopped if it goes over a limit:** 2 seconds without a break, 1 MB of memory, a 64 KB script, 256 KB in one reply, or 4 requests at once. Softkey says which, then tries again after a minute. Memory is checked between pieces of work, so it can go over for a moment.
+- **Some can have the volume and mute keys from any page.** `--check` doesn't show this, but `"everywhere"` in `plugin.json` does. To refuse, put `everywhere = false` in that plugin's section.
+- **Small things it keeps** go in `/var/lib/softkey`, or `~/.local/state/softkey` if you haven't installed it.
+- **A private certificate** works if this machine trusts it.
+
 ## In a container or virtual machine
 Pass the dial pad through as a USB device. For an unprivileged Proxmox container, permission has to be given on the host. It's simpler to run Softkey on the host itself, or in a virtual machine.
 
