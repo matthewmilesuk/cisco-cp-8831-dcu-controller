@@ -31,7 +31,7 @@ A more rigid group-based access makes more sense (like the dialout group) and a 
 SUBSYSTEM=="usb", ATTRS{idVendor}=="1cbe", ATTRS{idProduct}=="0009", MODE="0666"
 
 #Product: Device Firmware Upgrade (root only)
-SUBSYSTEM=="usb", ATTRS{idVendor}=="1cbe", ATTRS{idProduct}=="0009", MODE="0660"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="1cbe", ATTRS{idProduct}=="00ff", MODE="0660"
 ```
 
 ## Terminology
