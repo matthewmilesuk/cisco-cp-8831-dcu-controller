@@ -93,11 +93,30 @@ class DriverFixesTest(unittest.TestCase):
         self.dcu.close()
         self.assertFalse(self.sim.claimed)
 
-    def test_udev_rules_do_not_overlap(self):
+    def test_contrast_stays_in_range(self):
+        for asked, sent in ((0, 1), (-5, 1), (22, 22), (31, 30), (255, 30)):
+            self.dcu.lcd.contrast(asked)
+            self.assertEqual(self.sim.contrast, sent)
+
+    def test_only_one_bit_images_are_accepted(self):
+        for mode in ('L', 'RGB'):
+            with self.assertRaises(ValueError):
+                self.dcu.lcd.screen(Image.new(mode, (WIDTH, HEIGHT)))
+
+    def test_sleeping_again_without_a_message(self):
+        self.dcu.lcd.screen(picture())
+        self.dcu.set_sleep_screen()
+        self.dcu.wake_from_sleep(restore_screen=False)
+        message = self.sim.glass()
+        self.dcu.set_sleep_screen(show_message=False)
+        self.dcu.wake_from_sleep()
+        self.assertShows(message)
+
+    def test_udev_rules(self):
         readme = os.path.join(os.path.dirname(__file__), '..', 'README.md')
         with open(readme, encoding='utf-8') as f:
             rules = re.findall(r'ATTRS\{idProduct\}=="(\w+)", MODE="(\w+)"', f.read())
-        self.assertEqual(dict(rules), {'0009': '0666', '00ff': '0660'})
+        self.assertEqual(dict(rules), {'0009': '0660', '00ff': '0600'})
         self.assertEqual(len(rules), 2)
 
 
@@ -138,10 +157,18 @@ class UnplugTest(unittest.TestCase):
     def plug_in(self):
         self.sim.plug_in()
         self.wait_until(lambda: self.dcu.is_connected
-                        and self.dcu.output.ep is not None)
+                        and self.dcu._output._ep is not None)
 
     def assertShows(self, img):
         self.assertIsNone(ImageChops.logical_xor(img, self.sim.glass()).getbbox())
+
+    def test_failed_start_lets_go_of_the_device(self):
+        sim = SimulatedDCU()
+        with sim.plugged_in(), \
+                mock.patch.object(cisco_8831_dcu.LCDDisplay, 'clear', side_effect=OSError):
+            with self.assertRaises(OSError):
+                CiscoDCU()
+        self.assertFalse(sim.claimed)
 
     def test_unplug_is_noticed(self):
         self.connect()
@@ -213,7 +240,7 @@ class UnplugTest(unittest.TestCase):
         self.connect(reconnect=True)
         self.unplug()
         self.dcu.close()
-        self.assertFalse(self.dcu.keypress.thread.is_alive())
+        self.assertFalse(self.dcu.keypress._thread.is_alive())
         self.sim.plug_in()
         time.sleep(0.1)
         self.assertFalse(self.sim.claimed)

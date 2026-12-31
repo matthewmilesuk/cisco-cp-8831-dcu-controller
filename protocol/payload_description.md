@@ -1,6 +1,6 @@
 # Cisco 8831 DCU - USB Protocol Specification
  
-> Reverse-engineered USB device protocol for the Cisco 8831 Desk Camera Unit (DCU)
+> Reverse-engineered USB device protocol for the Cisco 8831 Display Control Unit (DCU)
  
 ## Device Information
  
@@ -39,7 +39,7 @@ Packet Structure (64 bytes):
 | 2-3 | Packet Length | `0x40, 0x00` (always 64 bytes) |
 | 4-5 | Reserved | `0x00, 0x00` |
 | 6-7 | Row Number | Little-endian uint16_t (0-161) |
-| 8-9 | Fixed | `0x8c, 0x01` (purpose unknown) |
+| 8-9 | Fixed | `0x8c, 0x01` (396 in little-endian, so probably the row width) |
 | 10-59 | Pixel Data | 50 bytes = 400 bits = 396 pixels + 4 padding zeros |
  
 #### Display Specifications
@@ -58,7 +58,7 @@ Packet Structure (64 bytes):
 3. Pad with 4 zeros: (400 bits total = 50 bytes)
 4. Pack 8 pixels per byte, MSB first:
 ```
-   byte[i] = pixel[7]<<7 | pixel[6]<<6 | ... | pixel[0]<<0
+   byte[0] = pixel[0]<<7 | pixel[1]<<6 | ... | pixel[7]<<0
 ```
  
 ---
@@ -406,5 +406,5 @@ while True:
 ## References & Credits
  
 - Protocol reverse-engineered from USB traffic analysis
-- Tested on Cisco 8831 Desk Camera Unit
+- Tested on Cisco 8831 Display Control Unit
 - See `cisco_8831_dcu.py` library for working implementation
