@@ -1,0 +1,64 @@
+# Softkey for Linux
+Gives a server a face. Plug in a dial pad and it shows the machine's name, its address and whether all is well, without setting anything up. It runs the same [plugins](../plugins/README.md) as the Mac app.
+
+**Not yet tried with a real dial pad.** So far it has only been tested with the [pretend one](../PYTHON.md#trying-it-without-the-hardware).
+
+## Installing
+For Debian 12 or later, Ubuntu 24.04 or later, and Raspberry Pi OS based on those:
+
+```
+git clone https://github.com/matthewmilesuk/cisco-cp-8831-dcu-controller softkey
+sudo softkey/linux/install.sh
+```
+
+This needs root once, to set up the service and allow the dial pad to be used. After that Softkey runs as its own user, called `softkey`, and never as root. Run it again to update. `--uninstall` takes it off and keeps your settings.
+
+## Using it
+| Key | |
+| :--- | :--- |
+| Centre key | Home: name, address and health |
+| Under the screen | Load, Clock, Timer and More |
+| Numbers, in More | World clock, stopwatch and anything you add |
+
+A solid black note on the home page means something needs you: a service that failed, a disk over 90% full, memory nearly gone, or news from a plugin. New ones turn the light on. In the dark, the first key press only turns the light on.
+
+## Settings
+They're in `/etc/softkey/config.toml`, with notes on each one. This shows a page of servers on number 3:
+
+```toml
+[keys]
+3 = "servers/all"
+
+[plugins.servers]
+on = true
+servers = """
+Router = 192.0.2.1
+Plex = plex.example:32400
+"""
+```
+
+Then check it, and start using it:
+
+```
+sudo /opt/softkey/linux/softkey.py --config /etc/softkey/config.toml --check
+sudo systemctl restart softkey
+```
+
+`--check` also lists every plugin and page. To see what Softkey has to say, use `journalctl -u softkey`.
+
+## Adding plugins
+Put the plugin's folder in `/etc/softkey/plugins` and turn it on in the settings. Nothing you add runs until you do. Plugins run as the `softkey` user with little access to the rest of the machine: they can't change files, see home folders or become root. If one needs more, `sudo systemctl edit softkey` lets you allow it.
+
+Passwords and keys for plugins go in the settings file, which only root and Softkey can read. Other plugins run as the same user, so they could read it too.
+
+## In a container or virtual machine
+Pass the dial pad through as a USB device. For an unprivileged Proxmox container, permission has to be given on the host. It's simpler to run Softkey on the host itself, or in a virtual machine.
+
+## Without installing
+It also runs from the folder you downloaded, as you, if you're [allowed to use the dial pad](../PYTHON.md#permission-on-linux). It needs Python 3.11 or later with Pillow and pyusb.
+
+```
+python3 linux/softkey.py
+```
+
+Your settings then go in `~/.config/softkey/config.toml`.

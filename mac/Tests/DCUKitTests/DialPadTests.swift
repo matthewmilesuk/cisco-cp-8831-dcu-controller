@@ -105,7 +105,7 @@ extension DialPadTests {
     }
 
     @Test func theExamplePlugin() async throws {
-        let plugin = try Plugin(folder: repository.appending(path: "mac/Plugins/this-computer"), isBuiltIn: true)
+        let plugin = try Plugin(folder: repository.appending(path: "plugins/basics/this-computer"), isBuiltIn: true)
         plugin.start(settings: ["disk": "/"])
         try await wait("both pages") { plugin.pages.count == 2 }
         #expect(plugin.pages["address"]?.big?.isEmpty == false)
@@ -116,7 +116,7 @@ extension DialPadTests {
     }
 
     @Test func theClock() async throws {
-        let plugin = try Plugin(folder: repository.appending(path: "mac/Plugins/clock"), isBuiltIn: true)
+        let plugin = try Plugin(folder: repository.appending(path: "plugins/basics/clock"), isBuiltIn: true)
         var rang = false
         plugin.onAlert = { rang = rang || $0 }
         plugin.start(settings: ["cities": "London = Europe/London\nMars = Not/Real"])
@@ -136,7 +136,7 @@ extension DialPadTests {
     }
 
     @Test func servers() async throws {
-        let plugin = try Plugin(folder: repository.appending(path: "mac/Extras/servers"), isBuiltIn: false)
+        let plugin = try Plugin(folder: repository.appending(path: "plugins/optional/servers"), isBuiltIn: false)
         plugin.start(settings: ["servers": "This one = 127.0.0.1\nGone = 127.0.0.1:9\nOdd = -x;ls", "every": "30 seconds", "tell": "true"])
         try await wait("the news") { plugin.alert == "2 servers down" }
         plugin.refresh("all")
@@ -150,7 +150,7 @@ extension DialPadTests {
 
     @Test func nowPlayingWithNothingOpen() async throws {
         // Never opens a player by itself. Only the page is checked, as someone may be listening to something.
-        let plugin = try Plugin(folder: repository.appending(path: "mac/Extras/now-playing"), isBuiltIn: false)
+        let plugin = try Plugin(folder: repository.appending(path: "plugins/optional/now-playing"), isBuiltIn: false)
         plugin.start(settings: [:])
         try await wait("the page") { plugin.pages["track"]?.title == "Now Playing" }
         #expect(plugin.log.isEmpty)

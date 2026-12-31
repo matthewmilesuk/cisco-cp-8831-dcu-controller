@@ -220,13 +220,15 @@ class ReconnectingOutput:
 class CiscoDCU:
     """The whole unit. Use it in a "with" block, or call close() when done."""
 
-    def __init__(self, reconnect=False):
+    def __init__(self, reconnect=False, usb_id=(VID, PID)):
         """
         reconnect: if the device is unplugged, wait for it to come back and put
             the screen, backlight, contrast and LED back as they were.
             Meanwhile is_connected is False, drawing is remembered and no keys
             arrive. By default is_connected turns False for good.
+        usb_id: (vendor, product), for a unit that uses another one.
         """
+        self._usb_id = usb_id
         self.keypress = None
         self.is_sleeping = False
         self._dev = None
@@ -300,9 +302,10 @@ class CiscoDCU:
 
     def _open(self):
         """Find and flush the device. Returns its IN and OUT endpoints."""
-        dev = usb.core.find(idVendor=VID, idProduct=PID)
+        vendor, product = self._usb_id
+        dev = usb.core.find(idVendor=vendor, idProduct=product)
         if dev is None:
-            raise RuntimeError(f'Cisco 8831 DCU not found (USB ID {VID:04x}:{PID:04x})')
+            raise RuntimeError(f'Cisco 8831 DCU not found (USB ID {vendor:04x}:{product:04x})')
         self._dev = dev
         interface = dev.get_active_configuration()[(0, 0)]
         ep_in = find_endpoint(interface, usb.util.ENDPOINT_IN)

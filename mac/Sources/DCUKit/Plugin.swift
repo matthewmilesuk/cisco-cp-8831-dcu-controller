@@ -40,7 +40,7 @@ public struct Manifest: Codable, Equatable, Sendable {
     }
 }
 
-/// One plugin, running as its own program. It reads and writes lines of JSON. See mac/PLUGINS.md.
+/// One plugin, running as its own program. It reads and writes lines of JSON. See plugins/README.md.
 @MainActor @Observable
 public final class Plugin: Identifiable {
     public enum Status: Equatable { case off, running, stopped(String) }

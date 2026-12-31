@@ -9,6 +9,8 @@ Where Softkey is going, roughly in order. There are no dates, as this is a spare
 - [x] Volume and mute keys that work from any page
 - [x] Dark when idle, locked or asleep
 - [x] Optional plugins: Servers and Now Playing
+- [x] Linux: the same plugins, as a background service that isn't root
+- [x] Linux: a home page with the machine's name, address and health, with no setup
 
 ## Now: real hardware
 V01, V02 and V03 units are on their way. For each one:
@@ -21,11 +23,12 @@ V01, V02 and V03 units are on their way. For each one:
 - [ ] How much power does it use?
 - [ ] Write up what differs between versions
 
-## Next: Linux and servers
-- [ ] Run the same plugins on Linux, as a background service that doesn't need root
-- [ ] A first-start page: this machine's name, address and health, with no setup
+## Next: more for servers
+- [ ] Try it for real on a server and a Raspberry Pi
 - [ ] Confirm steps for anything disruptive, such as restarting a service
-- [ ] Simple packages for Debian and Raspberry Pi OS
+- [ ] A proper package for Debian and Raspberry Pi OS
+- [ ] More health checks, such as ZFS pools and temperatures
+- [ ] Settings from another computer, without editing a file
 
 ## Next: more for the Mac app
 - [ ] Downloads on the releases page

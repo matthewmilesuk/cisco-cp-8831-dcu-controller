@@ -1,5 +1,5 @@
 # Writing a plugin
-A plugin is a folder with a `plugin.json` and a program in any language. The app runs the program and they swap lines of JSON: it reads from standard input and writes to standard output. In the app, **Make a Plugin > New Plugin** gives you a working one to change. [`Plugins/this-computer`](Plugins/this-computer) is a short, complete example. [`Extras/servers`](Extras/servers) shows how to keep watch in the background.
+The same plugins run on [Mac](../mac/README.md) and [Linux](../linux/README.md). A plugin is a folder with a `plugin.json` and a program in any language. The app runs the program and they swap lines of JSON: it reads from standard input and writes to standard output. In the app, **Make a Plugin > New Plugin** gives you a working one to change. [`basics/this-computer`](basics/this-computer) is a short, complete example. [`optional/servers`](optional/servers) shows how to keep watch in the background.
 
 ## plugin.json
 ```json

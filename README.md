@@ -8,7 +8,7 @@
 
 The Cisco 8831 conference phone has a separate dial pad on a cable: a crisp 396 x 162 backlit screen, 23 proper keys and a couple of lights. Inside, it's an ordinary USB device. Softkey gives it a new job on your desk or in your rack, showing the time, your servers or your music, with real keys to press.
 
-> **Where it's up to:** early, and moving quickly. Mark's original Python driver was built on a real V01 dial pad. The fixes made to it here, and the Mac app, have so far only been tested with a pretend one. V01, V02 and V03 units are on their way.
+> **Where it's up to:** early, and moving quickly. Mark's original Python driver was built on a real V01 dial pad. The fixes made to it here, the Mac app and the Linux service have so far only been tested with a pretend one. V01, V02 and V03 units are on their way.
 
 ## Why bother?
 - **It's good hardware going to waste.** These were built for boardrooms and end up in skips when the phones are replaced. Spare dial pads can be found for a few pounds, and nothing at that price has a screen and keys this nice.
@@ -21,8 +21,9 @@ The Cisco 8831 conference phone has a separate dial pad on a cable: a crisp 396 
 | | |
 | :--- | :--- |
 | **[Mac app](mac/README.md)** | A native app for Apple silicon. Clock, timer, stopwatch, world clock and your Mac's address out of the box, and the volume and mute keys work from any page. |
-| **[Plugins](mac/PLUGINS.md)** | Everything else is optional. Servers and Now Playing are included, and you can write your own in any language. |
-| **[Python driver](PYTHON.md)** | One small file for Linux, a Raspberry Pi or your own project. |
+| **[Linux service](linux/README.md)** | Gives a server a face: its name, address and health, with nothing to set up. |
+| **[Plugins](plugins/README.md)** | Everything else is optional. Servers and Now Playing are included, and you can write your own in any language. The same ones run on Mac and Linux. |
+| **[Python driver](PYTHON.md)** | One small file, for your own project. |
 | **[Simulator](PYTHON.md#trying-it-without-the-hardware)** | Try all of it without owning a dial pad. The Mac app has one built in too. |
 
 <picture>
@@ -33,7 +34,7 @@ The Cisco 8831 conference phone has a separate dial pad on a cable: a crisp 396 
 ## Getting started
 1. **Find a dial pad.** Look for `CP-8831-DCU-S`, or a whole 8831 phone. Check the USB plug is still on the cable. [More on the hardware and versions](HARDWARE.md).
 2. **Connect it.** It has a male micro USB plug, so you'll need an adapter or a [small cable job](HARDWARE.md#usb-cable).
-3. **Choose your software.** On a Mac, [build the app](mac/README.md#building). Anywhere else, start with [the Python driver](PYTHON.md).
+3. **Choose your software.** On a Mac, [build the app](mac/README.md#building). On a server or Raspberry Pi, [install the service](linux/README.md). To make something of your own, start with [the Python driver](PYTHON.md).
 
 No dial pad yet? Do step 3 anyway and use the pretend one.
 
@@ -43,7 +44,7 @@ flowchart LR
     P1[Clock] <--> App
     P2[Servers] <--> App
     P3[Your plugin] <--> App
-    App[Softkey app<br>lays out pages, handles keys] <--> Kit[DCUKit<br>speaks the protocol]
+    App[Softkey for Mac or Linux<br>lays out pages, handles keys] <--> Kit[Driver<br>speaks the protocol]
     Kit <-->|USB| Pad[Dial pad]
     Kit <--> Sim[Pretend dial pad]
 ```
@@ -51,10 +52,10 @@ flowchart LR
 - **A plugin says what to show, not how.** It sends "Plex is down" and the app lays that out for the screen, so every page looks right and plugins stay short.
 - **Each plugin is its own program.** If one crashes, only that one stops.
 - **Only changes are sent.** The screen is redrawn a row at a time, and comes back by itself after sleep or a pulled cable.
-- **One set of rules.** The Mac app and the Python driver are both tested against the same [exact bytes](protocol/vectors), taken from the original driver.
+- **One set of rules.** The Mac app's driver and the Python one, which Linux uses, are both tested against the same [exact bytes](protocol/vectors), taken from the original driver.
 
 ## Roadmap
-**Now:** test all three hardware versions with the Mac app. **Next:** a version for Linux servers, running the same plugins. **Later:** an ESP32 version with a web page, powered over the network cable, so it needs no computer at all.
+**Now:** test all three hardware versions. **Next:** more plugins, downloads, and safe ways to restart things from the keys. **Later:** an ESP32 version with a web page, powered over the network cable, so it needs no computer at all.
 
 [See the full roadmap](ROADMAP.md)
 
@@ -62,7 +63,7 @@ flowchart LR
 Ideas, plugins and test results are all welcome, especially from anyone with a V02 or V03. If you're changing code, start from the `dev` branch and run the tests:
 
 ```
-python3 -m unittest discover tests      # the driver and simulator
+python3 -m unittest discover tests      # the driver, simulator and Linux service
 mac/scripts/test.sh                     # the Mac app
 ```
 

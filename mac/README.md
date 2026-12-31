@@ -1,5 +1,5 @@
 # Softkey for Mac
-Turns the 8831 dial pad into a screen and keypad for your Mac. What it shows comes from plugins, and [anyone can write one](PLUGINS.md).
+Turns the 8831 dial pad into a screen and keypad for your Mac. What it shows comes from plugins, and [anyone can write one](../plugins/README.md).
 
 Out of the box you get a clock, world clock, timer, stopwatch, your Mac's address and how busy it is. The volume and mute keys work from any page. Everything else is a plugin, and all of them can be turned off.
 
@@ -26,8 +26,8 @@ scripts/test.sh
 | :--- | :--- |
 | `Sources/DCUKit` | The dial pad itself: USB, packets, drawing, and running plugins. No windows. |
 | `Sources/Softkey` | The app |
-| `Plugins` | The basics. They come with the app and start switched on. |
-| `Extras` | Optional ones. They come with the app and start switched off. |
+| `../plugins/basics` | The basics. They come with the app and start switched on. |
+| `../plugins/optional` | Optional ones. They come with the app and start switched off. |
 | `../protocol/vectors` | The exact bytes to expect, shared with the Python driver's tests |
 
 ## What it keeps, and where

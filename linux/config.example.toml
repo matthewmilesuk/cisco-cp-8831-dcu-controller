@@ -1,0 +1,33 @@
+# Softkey settings. Everything here is optional: with an empty file you get the
+# machine's name, address and health, plus a clock, timer and stopwatch.
+#
+# After changing it:  sudo systemctl restart softkey
+# To check it first:  /opt/softkey/linux/softkey.py --config /etc/softkey/config.toml --check
+
+# A newer dial pad may have another USB ID. lsusb will show it.
+# usb_id = "1cbe:0009"
+
+[screen]
+dim_after = 15          # minutes before the backlight goes off, or 0 for never
+clock = 24              # or 12
+contrast = 15           # 1 to 30
+
+# What each key opens, as "plugin/page". --check lists them all.
+# soft1 to soft3 are under the screen. 1 to 9 are in More.
+[keys]
+soft1 = "this-computer/load"
+soft2 = "clock/clock"
+soft3 = "clock/timer"
+1 = "clock/world"
+2 = "clock/stopwatch"
+# 3 = "servers/all"
+
+# Optional plugins are off until you turn them on.
+# [plugins.servers]
+# on = true
+# every = "1 minute"    # or "30 seconds", "5 minutes"
+# servers = """
+# Router = 192.0.2.1
+# Plex = plex.example:32400
+# Website = https://example.com
+# """

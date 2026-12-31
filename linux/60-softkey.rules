@@ -1,0 +1,6 @@
+# Lets the dcu group use the dial pad, so Softkey does not have to be root.
+# If yours has another USB ID, change the idVendor and idProduct on the first line.
+SUBSYSTEM=="usb", ATTRS{idVendor}=="1cbe", ATTRS{idProduct}=="0009", MODE="0660", GROUP="dcu"
+
+# Firmware update mode stays with root
+SUBSYSTEM=="usb", ATTRS{idVendor}=="1cbe", ATTRS{idProduct}=="00ff", MODE="0600"

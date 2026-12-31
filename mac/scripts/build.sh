@@ -11,8 +11,8 @@ swift build -c $kind --arch arm64 --product Softkey
 out=build; app=$out/Softkey.app
 mkdir -p $app/Contents/MacOS $app/Contents/Resources
 cp $(swift build -c $kind --arch arm64 --show-bin-path)/Softkey $app/Contents/MacOS/Softkey
-ditto Plugins $app/Contents/Resources/Plugins
-ditto Extras $app/Contents/Resources/Extras
+ditto ../plugins/basics $app/Contents/Resources/Plugins
+ditto ../plugins/optional $app/Contents/Resources/Extras
 
 set=$out/Softkey.iconset
 if [[ ! -f $app/Contents/Resources/Softkey.icns ]]; then

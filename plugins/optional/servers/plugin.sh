@@ -32,8 +32,13 @@ problem() {
             if [ "$(uname)" = Darwin ]; then nc -z -G 4 -w 4 "${1%:*}" "${1##*:}" >/dev/null 2>&1
             else nc -z -w 4 "${1%:*}" "${1##*:}" >/dev/null 2>&1; fi || echo "Port ${1##*:} not answering" ;;
         *)
-            if [ "$(uname)" = Darwin ]; then ping -c 1 -t 4 "$1" >/dev/null 2>&1
-            else ping -c 1 -W 4 "$1" >/dev/null 2>&1; fi || echo "No answer to ping" ;;
+            if [ "$(uname)" = Darwin ]; then said=$(ping -c 1 -t 4 "$1" 2>&1)
+            else said=$(LC_ALL=C ping -c 1 -W 4 "$1" 2>&1); fi && return
+            case $said in
+                *ermitted*|*enied*|*"ping: sock"*) echo "Ping is not allowed here" ;;
+                *resolve*|*"not known"*|*"name resolution"*) echo "Name not found" ;;
+                *) echo "No answer to ping" ;;
+            esac ;;
     esac
 }
 
