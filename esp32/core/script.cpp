@@ -192,7 +192,11 @@ void Script::run() {
     if (!context_) {
         end("There is not enough memory to start it");
     } else {
+#ifdef __SANITIZE_ADDRESS__
+        JS_SetMaxStackSize(runtime_, 2 * 1024 * 1024);      // everything takes far more while being checked
+#else
         JS_SetMaxStackSize(runtime_, 40 * 1024);
+#endif
         JS_SetInterruptHandler(runtime_, Engine::interrupt, this);
         JS_SetContextOpaque(context_, this);
         JSValue globals = JS_GetGlobalObject(context_);

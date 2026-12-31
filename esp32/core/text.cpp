@@ -64,6 +64,13 @@ std::vector<std::string> split(std::string_view text, char by) {
 bool starts_with(std::string_view text, std::string_view start) { return text.substr(0, start.size()) == start; }
 bool ends_with(std::string_view text, std::string_view end) { return text.size() >= end.size() && text.substr(text.size() - end.size()) == end; }
 
+std::string host_name(std::string_view name) {
+    std::string out;
+    for (char c : lower(name)) if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) out += c; else if (!out.empty() && out.back() != '-') out += '-';
+    while (!out.empty() && out.back() == '-') out.pop_back();
+    return out.empty() ? "softkey" : out.substr(0, 32);
+}
+
 std::string hex(std::string_view bytes) {
     std::string out;
     for (unsigned char c : bytes) { out += "0123456789abcdef"[c >> 4]; out += "0123456789abcdef"[c & 15]; }

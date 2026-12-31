@@ -74,7 +74,11 @@ App::App(std::string folder, std::vector<BuiltIn> built_ins, Machine &machine, s
 void App::run() {
     apply_settings();
     network_.start({config_["wifi"]["name"].text(), config_["wifi"]["password"].text()}, platform::now_ms());
-    for (auto &plugin : plugins_) if (is_on(*plugin)) start(*plugin);
+    for (auto &plugin : plugins_) {
+        if (!is_on(*plugin)) continue;
+        if (careful_ && !plugin->is_basic) plugin->problem = "Not started, as Softkey kept crashing. Restart it to try again.";
+        else start(*plugin);
+    }
     show();
     int64_t next_tick = platform::now_ms();
     while (!stopping_) {
@@ -121,6 +125,7 @@ void App::call(const std::function<void()> &work) {
 
 void App::tick() {
     int64_t now = platform::now_ms();
+    if (on_tick) on_tick();
     network_.tick(now);
     check_question();
     if (code_until_ && now >= code_until_) show_code("");

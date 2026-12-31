@@ -11,6 +11,7 @@ namespace softkey::platform {
 
 int64_t now_ms();                   // since starting, never goes back
 int64_t clock();                    // seconds since 1970, or 0 if the time isn't known yet
+void seed_random();                 // once, before the first
 std::string random(size_t bytes);   // fit for secrets
 std::string sha256(std::string_view data);
 std::string pbkdf2(std::string_view password, std::string_view salt, int rounds);

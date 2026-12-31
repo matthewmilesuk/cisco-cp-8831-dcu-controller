@@ -18,14 +18,6 @@ std::string parameter(const std::string &query, const std::string &name) {
     return "";
 }
 
-/// A name as it would be on the network: "My Dial Pad" is my-dial-pad
-std::string host_name(const std::string &name) {
-    std::string out;
-    for (char c : lower(name)) if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) out += c; else if (!out.empty() && out.back() != '-') out += '-';
-    while (!out.empty() && out.back() == '-') out.pop_back();
-    return out.empty() ? "softkey" : out.substr(0, 32);
-}
-
 bool is_ip(const std::string &host) {
     return host.find(':') != host.npos || (!host.empty() && host.find_first_not_of("0123456789.") == host.npos);
 }

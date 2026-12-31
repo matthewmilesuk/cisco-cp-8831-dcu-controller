@@ -38,9 +38,9 @@ def differences(ours, theirs):
     return outside(ours, theirs) + outside(theirs, ours)
 
 
-def says(image, page, keys=(), note=None):
+def says(image, page, keys=(), note=None, most=6):
     """Whether the screen shows this page, by drawing it the way the Linux version does"""
-    return differences(image, pages.draw(page, list(keys), note)) <= 6
+    return differences(image, pages.draw(page, list(keys), note)) <= most
 
 
 def read_digits(image, spaced=False):

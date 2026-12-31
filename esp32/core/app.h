@@ -63,6 +63,8 @@ public:
     App(std::string folder, std::vector<BuiltIn> built_ins, Machine &machine, std::string version);
 
     void run();                                         // for ever
+    void start_carefully() { careful_ = true; }         // before run(): leaves out the plugins that aren't basics, after repeated crashes
+    std::function<void()> on_tick;                      // about once a second
     void stop() { post([this] { stopping_ = true; }); }
 
     // From any thread
@@ -155,7 +157,7 @@ private:
     std::string code_, flash_, answering_, pad_remark_;     // answering_ is who last had a key from any page
     std::map<std::string, std::pair<std::string, int64_t>> api_alerts_;
     int64_t last_use_ = 0, refreshed_ = 0, code_until_ = 0, flash_until_ = 0, answer_until_ = 0;
-    bool is_dim_ = false, pad_ = false, stopping_ = false;
+    bool is_dim_ = false, pad_ = false, stopping_ = false, careful_ = false;
 
     std::mutex lock_;
     std::condition_variable wake_, drawn_;

@@ -1,0 +1,19 @@
+menu "Softkey"
+    config SOFTKEY_WIFI
+        bool "Use Wi-Fi"
+        default y
+    config SOFTKEY_PRETEND_PAD
+        bool "Pretend dial pad, worked from the console"
+        default n
+        help
+            For trying it without the hardware. Type "key 5", "plug", "unplug" or "screen".
+    config SOFTKEY_QEMU_NETWORK
+        bool "Use the wired network that QEMU emulates"
+        depends on ETH_USE_OPENETH
+        default n
+    config SOFTKEY_BROKEN
+        bool "Crash soon after starting"
+        default n
+        help
+            For testing that a bad update is undone. Never for real use.
+endmenu

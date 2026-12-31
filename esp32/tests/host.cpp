@@ -34,6 +34,7 @@ namespace softkey::platform {
 
 int64_t now_ms() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 int64_t clock() { return ::time(nullptr); }
+void seed_random() {}
 std::string random(size_t bytes) { std::string out(bytes, 0); RAND_bytes(reinterpret_cast<unsigned char *>(out.data()), int(bytes)); return out; }
 std::string sha256(std::string_view data) { std::string out(32, 0); SHA256(reinterpret_cast<const unsigned char *>(data.data()), data.size(), reinterpret_cast<unsigned char *>(out.data())); return out; }
 std::string pbkdf2(std::string_view password, std::string_view salt, int rounds) {

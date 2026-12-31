@@ -19,6 +19,8 @@ std::vector<std::string> split(std::string_view text, char by);
 bool starts_with(std::string_view text, std::string_view start);
 bool ends_with(std::string_view text, std::string_view end);
 
+/// A name as it would be on the network: "My Dial Pad" is my-dial-pad
+std::string host_name(std::string_view name);
 std::string hex(std::string_view bytes);
 bool from_base64(std::string_view text, std::string &out);
 /// Takes the same time wherever they differ

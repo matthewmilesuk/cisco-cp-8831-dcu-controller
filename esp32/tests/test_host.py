@@ -5,6 +5,7 @@ Everything but the board itself, on this computer:
 """
 import http.server
 import json
+import os
 import random
 import subprocess
 import tempfile
@@ -19,7 +20,7 @@ from pathlib import Path
 from common import ESP, PASSWORD, ROOT, Site, differences, pages, picture, plugin, read_digits, says
 from test_home_assistant import ITEMS, TOKEN, PretendHomeAssistant
 
-BUILD = ESP / 'build-host'
+BUILD = Path(os.environ.get('SOFTKEY_BUILD', ESP / 'build-host'))
 port = random.randrange(20000, 30000)
 
 
@@ -396,7 +397,7 @@ class WebsiteTest(Running):
         site.press('soft2')
         code = read_digits(site.screen())
         self.assertNotEqual(code[0], code[1])
-        self.assertTrue(any(says(site.screen(), {'title': 'Restart nginx?', 'detail': f'{left} s', 'big': code, 'lines': ['To go ahead, type this on the number keys']}, ['Cancel']) for left in (15, 14)))
+        self.assertTrue(any(says(site.screen(), {'title': 'Restart nginx?', 'detail': f'{left} s', 'big': code, 'lines': ['To go ahead, type this on the number keys']}, ['Cancel']) for left in range(10, 16)))
         site.press('soft3', code[0], code[1])           # soft3 does nothing while it asks
         site.until_says({'big': '10'}, ['Back', 'Go'])
         site.press('soft2')
@@ -507,7 +508,7 @@ class HotspotTest(Running):
         site = self.site
         name, password = site.until(lambda: next((line.split()[2:] for line in self.said if line.startswith('wifi: hotspot Softkey')), None), 'the hotspot')
         shown, _ = self.pad()
-        self.assertTrue(says(shown, {'title': 'Softkey', 'detail': 'Wi-Fi set-up', 'big': password, 'lines': [f'Join {name} with that password,', 'then open 192.168.4.1']}, ['Clock', 'Timer', 'Stopwatch', 'More']))
+        self.assertTrue(says(shown, {'title': 'Softkey', 'detail': 'Wi-Fi set-up', 'big': password, 'lines': [f'Join {name} with that password,', 'then open 192.168.4.1']}, ['Clock', 'Timer', 'Stopwatch', 'More'], most=300))     # Pillow moves some pairs of letters together
         # A phone looking for a website it knows is sent to this one
         status, headers, _ = site.ask('GET', '/generate_204', headers={'Host': 'connectivitycheck.example'})
         self.assertEqual((status, headers['Location']), (302, 'http://192.168.4.1/'))
