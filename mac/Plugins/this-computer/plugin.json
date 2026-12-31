@@ -1,0 +1,17 @@
+{
+  "id": "this-computer",
+  "name": "This Computer",
+  "summary": "Its address, and how busy it is",
+  "version": "1.0",
+  "author": "Softkey",
+  "symbol": "desktopcomputer",
+  "run": ["sh", "plugin.sh"],
+  "pages": [
+    { "id": "address", "name": "Address", "refresh": 10 },
+    { "id": "load", "name": "Load", "refresh": 5 }
+  ],
+  "settings": [
+    { "key": "disk", "label": "Disk to Show", "kind": "text", "initial": "/" }
+  ],
+  "uses": ["This computer's name, address, memory and disk space"]
+}

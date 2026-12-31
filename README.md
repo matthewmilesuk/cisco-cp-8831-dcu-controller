@@ -17,6 +17,9 @@ python3 example/system_info.py
 
 `cisco_8831_dcu.py` is the whole driver, and starts with a short example of its own.
 
+## Mac app
+There's an app for Apple silicon Macs in [`mac/`](mac/README.md), with [plugins anyone can write](mac/PLUGINS.md).
+
 ## USB Cable
 I believe this is the biggest hurdle that has stopped anyone casually poking this device:
 - The stock USB connection is a male MicroUSB. The sort I would most commonly associate with a 2010 era phone charger.

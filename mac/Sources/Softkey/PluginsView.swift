@@ -1,0 +1,187 @@
+import DCUKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct PluginsView: View {
+    @Environment(AppModel.self) private var model
+    @SceneStorage("plugin") private var chosen = ""
+    @Local private var choosing = false
+    @Local private var removing = false
+    @Local private var problem: String?
+
+    private var plugin: Plugin? { model.plugins.first { $0.id == chosen } ?? model.plugins.first }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            List(selection: Binding<String?> { plugin?.id } set: { chosen = $0 ?? chosen }) {
+                ForEach(model.plugins) { plugin in
+                    HStack(spacing: 11) {
+                        Image(systemName: plugin.manifest.symbol ?? "puzzlepiece.extension").font(.title3).foregroundStyle(.tint).frame(width: 26)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(plugin.manifest.name)
+                            Text(plugin.manifest.summary).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                        Spacer(minLength: 4)
+                        if case .stopped = plugin.status { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityLabel("Stopped") }
+                        if plugin.status == .off { Text("Off").font(.caption).foregroundStyle(.secondary) }
+                    }.padding(.vertical, 6).tag(plugin.id)
+                }
+                if !model.problems.isEmpty { Section("Could Not Be Loaded") { ForEach(model.problems, id: \.self) { Text($0).font(.callout).foregroundStyle(.secondary) } } }
+            }
+            .listStyle(.inset).frame(width: 290)
+            Divider()
+            if let plugin { detail(plugin).id(plugin.id) } else {
+                ContentUnavailableView("No Plugins", systemImage: "puzzlepiece.extension", description: Text("Add one with the plus button.")).frame(maxWidth: .infinity)
+            }
+        }
+        .navigationTitle("Plugins")
+        .navigationSubtitle(model.plugins.count == 1 ? "1 plugin" : "\(model.plugins.count) plugins")
+        .toolbar {
+            ToolbarItem { Button("Reload", systemImage: "arrow.clockwise") { model.loadPlugins() }.help("Look for plugins again") }
+            ToolbarSpacer(.fixed)
+            ToolbarItem { Button("Add Plugin", systemImage: "plus") { choosing = true }.help("Add a plugin from a folder") }
+        }
+        .fileImporter(isPresented: $choosing, allowedContentTypes: [.folder]) { result in
+            do {
+                let folder = try result.get()
+                let access = folder.startAccessingSecurityScopedResource()
+                defer { if access { folder.stopAccessingSecurityScopedResource() } }
+                chosen = try model.install(from: folder)
+            } catch { problem = error.localizedDescription }
+        }
+        .alert("That plugin could not be added", isPresented: Binding { problem != nil } set: { if !$0 { problem = nil } }) {} message: { Text(problem ?? "") }
+    }
+
+    private func detail(_ plugin: Plugin) -> some View {
+        Form {
+            Section {
+                HStack(spacing: 16) {
+                    Image(systemName: plugin.manifest.symbol ?? "puzzlepiece.extension").font(.system(size: 30)).foregroundStyle(.tint).frame(width: 48)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(plugin.manifest.name).font(.title2.bold())
+                        Text("Version \(plugin.manifest.version)" + (plugin.manifest.author.map { ", by \($0)" } ?? "")).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Toggle("On", isOn: Binding { model.isOn(plugin) } set: { model.setOn(plugin, $0) }).labelsHidden().toggleStyle(.switch).controlSize(.large)
+                }.padding(.vertical, 6)
+                ScrollView(.horizontal) {
+                    HStack(spacing: 16) {
+                        ForEach(plugin.manifest.pages, id: \.id) { page in
+                            VStack(spacing: 8) {
+                                Screen(bitmap: model.bitmap(for: .page(PageID(plugin.id, page.id))), width: 264).clipShape(.rect(cornerRadius: 8))
+                                    .shadow(color: .black.opacity(0.2), radius: 6, y: 3)
+                                Text(page.name).font(.callout).foregroundStyle(.secondary)
+                            }
+                        }
+                    }.padding(.vertical, 10).padding(.horizontal, 6)
+                }.scrollIndicators(.never)
+            }
+            PluginSettings(plugin: plugin, title: "Settings")
+            Section {
+                ForEach(plugin.manifest.uses ?? ["It has not said"], id: \.self) { Text($0) }
+            } header: { Text("What It Says It Uses") } footer: {
+                Text("A plugin is a program with the same access to your Mac as any other app. This list is its own word, so only turn on plugins you trust.")
+            }
+            if !plugin.log.isEmpty {
+                Section("Messages") { Text(plugin.log.suffix(12).joined(separator: "\n")).font(.system(.callout, design: .monospaced)).textSelection(.enabled) }
+            }
+            Section {
+                HStack {
+                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([plugin.folder]) }
+                    Button("Restart") { model.restart(plugin) }.disabled(!model.isOn(plugin))
+                    Spacer()
+                    if !plugin.isBuiltIn { Button("Remove…", role: .destructive) { removing = true } }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .confirmationDialog("Remove “\(plugin.manifest.name)”?", isPresented: $removing) {
+            Button("Move to Trash", role: .destructive) { model.remove(plugin) }
+        } message: { Text("Its settings and any saved keys are deleted. The plugin itself goes to the Trash.") }
+    }
+}
+
+struct MakeView: View {
+    @Environment(AppModel.self) private var model
+    @Local private var made: String?
+    private let sample = """
+    #!/bin/sh
+    while read -r message; do
+      case $message in
+        *'"type":"refresh"'*)
+          echo '{"type":"page","page":"hello","content":{
+            "big":"Hello","lines":["From my first plugin"],
+            "keys":["Wave"]}}' | tr -d '\\n'; echo ;;
+        *'"key":"soft2"'*)
+          echo '{"type":"page","page":"hello","content":{
+            "big":"Hello back"}}' | tr -d '\\n'; echo ;;
+      esac
+    done
+    """
+
+    var body: some View {
+        ScrollView {
+            HStack(alignment: .top, spacing: 36) {
+                VStack(alignment: .leading, spacing: 22) {
+                    Text("A plugin is a folder with two files: one that says what it is, and a program in any language.").font(.title3)
+                    step("message", "The app and the plugin swap lines of text", "It is told when to refresh and which keys were pressed. It replies with what to show.")
+                    step("rectangle.3.group", "Say what to show, not how", "Give a title, a big number, bars or tiles. The app lays them out to suit the screen.")
+                    step("lock", "Leave private things out", "Ask for addresses and keys as settings. The app keeps them, so your plugin is safe to share.")
+                    HStack {
+                        Button("New Plugin") { create() }.buttonStyle(.glassProminent)
+                        Button("Open Plugins Folder") { openFolder() }.buttonStyle(.glass)
+                    }.controlSize(.large)
+                    if let made { Text(made).foregroundStyle(.secondary) }
+                }.frame(maxWidth: 420, alignment: .leading)
+                VStack(alignment: .leading, spacing: 18) {
+                    Screen(bitmap: PageRenderer.draw(PageContent(big: "Hello", lines: ["From my first plugin"]), softKeys: ["Back", "Wave", "", ""]), width: 396)
+                        .clipShape(.rect(cornerRadius: 10)).shadow(color: .black.opacity(0.2), radius: 8, y: 4)
+                    Text(sample).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
+                        .padding(18).frame(maxWidth: .infinity, alignment: .leading).background(.background.secondary, in: .rect(cornerRadius: 14))
+                }.frame(maxWidth: 560)
+            }.padding(32)
+        }
+        .navigationTitle("Make a Plugin").navigationSubtitle("")
+    }
+
+    private func step(_ symbol: String, _ title: String, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: symbol).font(.title2).foregroundStyle(.tint).frame(width: 30)
+            VStack(alignment: .leading, spacing: 3) { Text(title).font(.headline); Text(text).foregroundStyle(.secondary) }.fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func openFolder() {
+        try? FileManager.default.createDirectory(at: AppModel.pluginFolder, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(AppModel.pluginFolder)
+    }
+
+    private func create() {
+        let files = FileManager.default
+        var number = 1
+        while files.fileExists(atPath: AppModel.pluginFolder.appending(path: "my-plugin-\(number)").path) { number += 1 }
+        let id = "my-plugin-\(number)", folder = AppModel.pluginFolder.appending(path: id)
+        let manifest = """
+        {
+          "id": "\(id)",
+          "name": "My Plugin \(number)",
+          "summary": "Says hello",
+          "version": "0.1",
+          "symbol": "hand.wave",
+          "run": ["sh", "plugin.sh"],
+          "pages": [{ "id": "hello", "name": "Hello" }],
+          "uses": ["Nothing"]
+        }
+
+        """
+        do {
+            try files.createDirectory(at: folder, withIntermediateDirectories: true)
+            try manifest.write(to: folder.appending(path: "plugin.json"), atomically: true, encoding: .utf8)
+            try (sample + "\n").write(to: folder.appending(path: "plugin.sh"), atomically: true, encoding: .utf8)
+            model.loadPlugins()
+            if let new = model.plugins.first(where: { $0.id == id }) { model.setOn(new, true) }
+            made = "My Plugin \(number) is running. Change its files, then choose Reload Plugins."
+            NSWorkspace.shared.activateFileViewerSelecting([folder])
+        } catch { made = error.localizedDescription }
+    }
+}

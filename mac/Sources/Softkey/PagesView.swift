@@ -1,0 +1,153 @@
+import DCUKit
+import SwiftUI
+
+struct PagesView: View {
+    @Environment(AppModel.self) private var model
+    @AppStorage("inspector") private var inspector = true
+
+    private var selection: Binding<String?> {
+        Binding {
+            switch model.route { case .home: "home"; case .more: "more"; case .page(let page): page.rawValue }
+        } set: { chosen in
+            switch chosen { case "home": model.go(.home); case "more": model.go(.more); case let id?: model.go(.page(PageID(rawValue: id))); case nil: break }
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            List(selection: selection) {
+                Section("On the Keys") {
+                    row("Home", "Centre Key", .home).tag("home")
+                    ForEach(0..<3, id: \.self) { i in if let page = model.page(on: .soft(i)) { row(page, Slot.soft(i).name) } }
+                    row("More", "Soft Key 4", .more).tag("more")
+                }
+                let numbered = (1...9).filter { model.page(on: .number($0)) != nil }
+                if !numbered.isEmpty { Section("In More") { ForEach(numbered, id: \.self) { n in row(model.page(on: .number(n))!, Slot.number(n).name) } } }
+                let spare = model.allPages.filter { model.slot(of: $0) == nil }
+                if !spare.isEmpty { Section("Not on a Key") { ForEach(spare, id: \.self) { row($0, model.plugin(of: $0)?.manifest.name ?? "") } } }
+            }
+            .listStyle(.inset).frame(width: 232)
+            Divider()
+            Stage()
+        }
+        .navigationTitle(title)
+        .navigationSubtitle(subtitle)
+        .toolbar {
+            ToolbarItemGroup {
+                Button("Backlight", systemImage: model.pad.look.backlight ? "sun.max.fill" : "sun.max") { model.pad.look.backlight.toggle() }
+                    .help("Turn the backlight on or off")
+            }
+            ToolbarSpacer(.fixed)
+            ToolbarItem { Button("Inspector", systemImage: "sidebar.trailing") { inspector.toggle() }.help("Show or hide the settings") }
+        }
+        .inspector(isPresented: $inspector) { details.inspectorColumnWidth(min: 250, ideal: 280, max: 340) }
+    }
+
+    private func row(_ page: PageID, _ place: String) -> some View { row(model.name(of: page), place, .page(page)).tag(page.rawValue) }
+
+    private func row(_ name: String, _ place: String, _ route: AppModel.Route) -> some View {
+        HStack(spacing: 11) {
+            Screen(bitmap: model.bitmap(for: route), width: 76).clipShape(.rect(cornerRadius: 4))
+                .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.black.opacity(0.18)))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(name).lineLimit(1)
+                Text(place).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+        }.padding(.vertical, 3)
+    }
+
+    private var title: String {
+        switch model.route { case .home: "Home"; case .more: "More"; case .page(let page): model.name(of: page) }
+    }
+    private var subtitle: String {
+        if case .page(let page) = model.route { model.plugin(of: page)?.manifest.name ?? "" } else { "Built in" }
+    }
+
+    @ViewBuilder private var details: some View {
+        if case .page(let page) = model.route, let plugin = model.plugin(of: page) {
+            Form {
+                Section {
+                    Picker("Opens With", selection: Binding { model.slot(of: page) } set: { model.put(page, on: $0) }) {
+                        Text("No Key").tag(Slot?.none)
+                        Divider()
+                        ForEach(Slot.all, id: \.self) { slot in
+                            let other = model.page(on: slot)
+                            Text(other == nil || other == page ? slot.name : "\(slot.name) (replaces \(model.name(of: other!)))").tag(Slot?.some(slot))
+                        }
+                    }
+                }
+                PluginSettings(plugin: plugin)
+            }.formStyle(.grouped)
+        } else {
+            Form {
+                Section {
+                    ForEach(0..<3, id: \.self) { i in
+                        Picker(Slot.soft(i).name, selection: Binding { model.page(on: .soft(i)) } set: { choose($0, on: .soft(i)) }) { choices }
+                    }
+                } header: { Text("Under the Screen") } footer: { Text("Soft key 4 always opens More.") }
+                Section("Number Keys, in More") {
+                    ForEach(1...9, id: \.self) { n in
+                        Picker("\(n)", selection: Binding { model.page(on: .number(n)) } set: { choose($0, on: .number(n)) }) { choices }
+                    }
+                }
+            }.formStyle(.grouped)
+        }
+    }
+
+    @ViewBuilder private var choices: some View {
+        Text("Nothing").tag(PageID?.none)
+        Divider()
+        ForEach(model.allPages, id: \.self) { Text(model.name(of: $0)).tag(PageID?.some($0)) }
+    }
+
+    private func choose(_ page: PageID?, on slot: Slot) {
+        if let old = model.page(on: slot) { model.put(old, on: nil) }
+        if let page { model.put(page, on: slot) }
+    }
+}
+
+/// A plugin's own settings, and how it is getting on
+struct PluginSettings: View {
+    let plugin: Plugin
+    var title: String?
+    var body: some View {
+        Section(title ?? plugin.manifest.name) {
+            ForEach(plugin.manifest.settings ?? [], id: \.key) { SettingField(plugin: plugin, setting: $0).id("\(plugin.id)/\($0.key)") }
+            LabeledContent("Status") {
+                switch plugin.status {
+                case .running: Label("Running", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                case .off: Text("Off")
+                case .stopped(let why): Label(why, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                }
+            }
+        }
+    }
+}
+
+struct SettingField: View {
+    @Environment(AppModel.self) private var model
+    let plugin: Plugin
+    let setting: Manifest.Setting
+    @Local private var text = ""
+    @FocusState private var editing: Bool
+
+    var body: some View {
+        switch setting.kind {
+        case .toggle:
+            Toggle(setting.label, isOn: Binding { model.setting(setting, of: plugin) == "true" } set: { model.change(setting, of: plugin, to: $0 ? "true" : "false") })
+        case .choice:
+            Picker(setting.label, selection: Binding { model.setting(setting, of: plugin) } set: { model.change(setting, of: plugin, to: $0) }) {
+                ForEach(setting.options ?? [], id: \.self) { Text($0) }
+            }
+        case .text, .secret:
+            Group {
+                if setting.kind == .secret { SecureField(setting.label, text: $text, prompt: Text("Kept in your keychain")) } else { TextField(setting.label, text: $text) }
+            }
+            .focused($editing)
+            .onAppear { text = model.setting(setting, of: plugin) }
+            .onSubmit(save)
+            .onChange(of: editing) { if !editing { save() } }
+        }
+    }
+    private func save() { if text != model.setting(setting, of: plugin) { model.change(setting, of: plugin, to: text) } }
+}
