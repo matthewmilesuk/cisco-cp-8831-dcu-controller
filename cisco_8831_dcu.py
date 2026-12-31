@@ -102,8 +102,8 @@ class LCDDisplay:
     def _pack_row(self, pixels):
         """Pack 396 pixels into 50 bytes"""
         out = bytearray()
-        pixels.reverse()
-        pixel_list = list(pixels[:WIDTH])[::-1]
+        # Work on a copy: the caller keeps this row to compare with the next screen
+        pixel_list = list(pixels[:WIDTH])
         pixel_list += [0] * (400 - WIDTH)
         pixel_list = pixel_list[:400]
         
