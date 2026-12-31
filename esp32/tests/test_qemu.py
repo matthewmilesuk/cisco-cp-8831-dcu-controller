@@ -212,7 +212,6 @@ class BoardTest(unittest.TestCase):
         self.assertEqual(update(Site(self.port), b'x' * 1000), 401)
         self.assertEqual(update(self.site, b'x' * 100), 400)
         self.assertEqual(update(self.site, b'x' * 100000), 400)
-        self.assertIn("aren't set up yet", self.site.fine('/api/update/check')['problem'])
 
     def test_8_restarting(self):
         """With a plugin added, which is read as it starts"""

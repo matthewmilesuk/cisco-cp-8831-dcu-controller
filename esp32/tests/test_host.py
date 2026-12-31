@@ -427,9 +427,6 @@ class WebsiteTest(Running):
         time.sleep(0.3)
         self.assertTrue(says(site.screen(), {'title': 'Stopwatch', 'big': '0:00'}, ['Back', 'Start']))
 
-    def test_updates_not_set_up(self):
-        self.assertIn("aren't set up yet", self.site.fine('/api/update/check')['problem'])
-
     def test_only_the_hosts_it_listed(self):
         asked = []
 
@@ -612,6 +609,15 @@ class HotspotTest(Running):
         site.fine('/api/wifi/join', {'name': 'Other', 'password': 'whatever1'})
         site.until(lambda: site.get('/api/wifi')[1]['problem'], 'it says why')
         self.assertEqual(json.loads(Path(self.folder.name, 'settings.json').read_text())['wifi']['name'], 'Home')
+
+
+class NoKeyTest(Running):
+    """Someone else's build, without a key of its own"""
+    extra = {'SOFTKEY_TEST_KEY': '', 'SOFTKEY_TEST_PLACE': 'http://127.0.0.1:9/'}
+
+    def test_updates_not_set_up(self):
+        self.set_up()
+        self.assertIn("aren't set up yet", self.site.fine('/api/update/check')['problem'])
 
 
 if __name__ == '__main__':

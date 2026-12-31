@@ -44,23 +44,26 @@ V01, V02 and V03 units are on their way. For each one:
 - [x] Calendar plugin: what's next, and how long until it starts. Tested with made-up events so far.
 
 ## Next: updates, on every version
-- [ ] Check for Updates, which looks at this project's releases and only when you ask, unless you turn on a daily check
-- [ ] Signed updates, so only a real one can be installed
-- [x] Mac: updates itself, with no administrator needed. Waiting for a key and a first release.
+- [x] Check for Updates on the Mac and ESP32, which looks at this project's releases and only when you ask, unless you turn on a daily check
+- [x] Signed updates, so only a real one can be installed
+- [x] Mac: updates itself, with no administrator needed
 - [ ] Linux: says when there is one, with one command to install it
-- [ ] ESP32: a button on its website, and back to the old one if the new one doesn't start
+- [x] ESP32: a button on its website, and back to the old one if the new one doesn't start
+- [ ] Tried with a first release, once the real hardware has been tested
 
-## Later: no computer needed
-An ESP32 version. The dial pad plugs into a small board that joins the network, with a web page for setting it up.
+## Now: no computer needed
+[An ESP32 version](esp32/README.md). The dial pad plugs into a small board that joins the network, with a web page for setting it up. So far it runs on a real board with a pretend dial pad.
 
-- [ ] Prove an ESP32-S3 can run the dial pad. The original ESP32 can't, as it has no USB.
-- [x] Prove plugins can run on the chip itself (on an emulated one so far)
-- [ ] Pages, plugins and keys, with nothing else needed
-- [ ] A website with a login: plugins, settings, Wi-Fi and updates
-- [ ] Two boards: a plain ESP32-S3 with Wi-Fi, and the Waveshare ESP32-S3-ETH
+- [x] Plugins run on the chip itself
+- [x] Pages, plugins and keys, with nothing else needed
+- [x] A website with a login: plugins, settings, Wi-Fi and updates
+- [x] Runs on a real Waveshare ESP32-S3-ETH
+- [ ] A real dial pad plugged into it
+- [ ] Joining a real Wi-Fi network, and using its network socket
+- [ ] A plain ESP32-S3 board, with Wi-Fi only
 - [ ] Bluetooth, for the apps ([design](docs/bluetooth.md))
-- [ ] A version powered over Ethernet, so one cable does everything
-- [ ] A 3D printable stand
+- [ ] Powered over Ethernet, so one cable does everything
+- [ ] A 3D printable stand, or fitting it inside the case
 
 ## Maybe
 - Using the phone's wired microphones

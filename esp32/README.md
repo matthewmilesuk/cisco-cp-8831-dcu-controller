@@ -88,7 +88,7 @@ curl -H "Authorization: Bearer sk_…" http://192.0.2.10/api/v1/screen > screen.
 An alert stays until it's sent again with empty `text`, its `seconds` are up, or someone presses the centre key on the home page. Key names are in [Writing a plugin](../plugins/README.md#what-the-app-sends), plus `soft1` and `ok`. A key can do what someone standing at the dial pad can, apart from Wi-Fi and the password.
 
 ## Updates
-**Check for updates** asks this project's releases on GitHub, and only when you press it, unless you turn on the daily check. The list of versions has to be signed by the owner of this repository, and the file has to match it. **The signing key hasn't been made yet, so for now it says updates aren't set up.** You can also choose a `softkey.bin` yourself.
+**Check for updates** asks this project's releases on GitHub, and only when you press it, unless you turn on the daily check. The list of versions has to be signed by the owner of this repository, and the file has to match it. There are no releases yet, so for now it says "No updates yet". You can also choose a `softkey.bin` yourself.
 
 The board keeps two copies of the program. A new one has to run for half a minute and be reachable, or the one before comes back. Settings and plugins are kept.
 
