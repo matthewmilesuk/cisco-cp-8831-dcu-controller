@@ -1,0 +1,17 @@
+# On top of sdkconfig.defaults, for running on this computer with QEMU: a pretend dial pad, and a network it can emulate
+CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+CONFIG_SOFTKEY_WIFI=n
+CONFIG_SOFTKEY_PRETEND_PAD=y
+CONFIG_SOFTKEY_QEMU_NETWORK=y
+CONFIG_ETH_USE_OPENETH=y
+CONFIG_MBEDTLS_CUSTOM_CERTIFICATE_BUNDLE=y
+CONFIG_MBEDTLS_CUSTOM_CERTIFICATE_BUNDLE_PATH="build-qemu/test-certificates"
+# QEMU crashes when the flash is written with octal PSRAM, so it gets the quad kind. It is still 8 MB.
+CONFIG_SPIRAM_MODE_QUAD=y
+CONFIG_SPIRAM_SPEED_40M=y
+# Its copies of the chip's encryption parts are incomplete
+CONFIG_MBEDTLS_HARDWARE_AES=n
+CONFIG_MBEDTLS_HARDWARE_MPI=n
+CONFIG_MBEDTLS_HARDWARE_SHA=n
+# So nothing is dropped while the flash is busy
+CONFIG_ETH_OPENETH_DMA_RX_BUFFER_NUM=32

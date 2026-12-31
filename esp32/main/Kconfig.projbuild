@@ -1,0 +1,15 @@
+menu "Softkey"
+    config SOFTKEY_WIFI
+        bool "Use Wi-Fi"
+        default y
+    config SOFTKEY_PRETEND_PAD
+        bool "Pretend dial pad, worked from the console"
+        default n
+        help
+            For trying it without the hardware. Type "key 5", "plug", "unplug", "screen", "health", "networks", "rest",
+            or "ask GET /api/state" to try the website without a network.
+    config SOFTKEY_QEMU_NETWORK
+        bool "Use the wired network that QEMU emulates"
+        depends on ETH_USE_OPENETH
+        default n
+endmenu

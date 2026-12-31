@@ -1,0 +1,5 @@
+# On top of sdkconfig.defaults, for trying a real board on its own: a pretend dial pad, and the console and flashing over its USB-C.
+# The USB can't do both, so a real dial pad doesn't work with this one.
+CONFIG_SOFTKEY_PRETEND_PAD=y
+CONFIG_ESP_CONSOLE_UART_DEFAULT=n
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
