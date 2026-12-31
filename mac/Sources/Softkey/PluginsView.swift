@@ -20,28 +20,29 @@ struct PluginsView: View {
                     if !members.isEmpty {
                         Section(group.rawValue) {
                         ForEach(members) { plugin in
+                            let health = model.health(of: plugin)
                             HStack(spacing: 11) {
-                                Image(systemName: plugin.manifest.symbol ?? "puzzlepiece.extension").font(.title3).foregroundStyle(.tint).frame(width: 26)
+                                Face(symbol: plugin.manifest.symbol ?? "puzzlepiece.extension", ring: health.ring, size: 32)
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(plugin.manifest.name)
-                                    Text(plugin.manifest.summary).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                    Text(plugin.manifest.summary).font(.small).foregroundStyle(Look.quiet).lineLimit(1)
                                 }
                                 Spacer(minLength: 4)
-                                if case .stopped = plugin.status { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityLabel("Stopped") }
-                                if plugin.status == .off { Text("Off").font(.caption).foregroundStyle(.secondary) }
+                                if plugin.status != .running { Text(health.words).font(.small).foregroundStyle(health.text) }
                             }.padding(.vertical, 6).tag(plugin.id)
                         }
                         }
                     }
                 }
-                if !model.problems.isEmpty { Section("Could Not Be Loaded") { ForEach(model.problems, id: \.self) { Text($0).font(.callout).foregroundStyle(.secondary) } } }
+                if !model.problems.isEmpty { Section("Could Not Be Loaded") { ForEach(model.problems, id: \.self) { Text($0).font(.callout).foregroundStyle(Look.quiet) } } }
             }
-            .listStyle(.inset).frame(width: 290)
+            .listStyle(.inset).scrollContentBackground(.hidden).background(Look.page).frame(width: 290)
             Divider()
             if let plugin { detail(plugin).id(plugin.id) } else {
                 ContentUnavailableView("No Plugins", systemImage: "puzzlepiece.extension", description: Text("Add one with the plus button.")).frame(maxWidth: .infinity)
             }
         }
+        .softkeyLook().background(Look.page)
         .navigationTitle("Plugins")
         .navigationSubtitle("\(model.plugins.filter(model.isOn).count) on")
         .toolbar {
@@ -70,21 +71,20 @@ struct PluginsView: View {
         Form {
             Section {
                 HStack(spacing: 16) {
-                    Image(systemName: plugin.manifest.symbol ?? "puzzlepiece.extension").font(.system(size: 30)).foregroundStyle(.tint).frame(width: 48)
+                    Face(symbol: plugin.manifest.symbol ?? "puzzlepiece.extension", ring: model.health(of: plugin).ring, size: 52)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(plugin.manifest.name).font(.title2.bold())
-                        Text("Version \(plugin.manifest.version)" + (plugin.manifest.author.map { ", by \($0)" } ?? "")).foregroundStyle(.secondary)
+                        Text(plugin.manifest.name).font(.system(size: 17, weight: .semibold))
+                        Text("Version \(plugin.manifest.version)" + (plugin.manifest.author.map { ", by \($0)" } ?? "")).foregroundStyle(Look.quiet)
                     }
                     Spacer()
-                    Toggle("On", isOn: Binding { model.isOn(plugin) } set: { model.setOn(plugin, $0) }).labelsHidden().toggleStyle(.switch).controlSize(.large)
+                    Toggle("On", isOn: Binding { model.isOn(plugin) } set: { model.setOn(plugin, $0) }).labelsHidden().toggleStyle(.switch)
                 }.padding(.vertical, 6)
                 ScrollView(.horizontal) {
                     HStack(spacing: 16) {
                         ForEach(plugin.manifest.pages, id: \.id) { page in
                             VStack(spacing: 8) {
-                                Screen(bitmap: model.bitmap(for: .page(PageID(plugin.id, page.id))), width: 264).clipShape(.rect(cornerRadius: 8))
-                                    .shadow(color: .black.opacity(0.2), radius: 6, y: 3)
-                                Text(page.name).font(.callout).foregroundStyle(.secondary)
+                                Screen(bitmap: model.bitmap(for: .page(PageID(plugin.id, page.id))), width: 264).clipShape(.rect(cornerRadius: 4))
+                                Text(page.name).font(.small).foregroundStyle(Look.quiet)
                             }
                         }
                     }.padding(.vertical, 10).padding(.horizontal, 6)
@@ -94,7 +94,7 @@ struct PluginsView: View {
             PluginAccess(manifest: plugin.manifest, isInside: plugin.inside != nil)
             if let link = model.link(of: plugin) { Section { LabeledContent("Came From") { Text(link).textSelection(.enabled) } } }
             if !plugin.log.isEmpty {
-                Section("Messages") { Text(plugin.log.suffix(12).joined(separator: "\n")).font(.system(.callout, design: .monospaced)).textSelection(.enabled) }
+                Section("Messages") { Text(plugin.log.suffix(12).joined(separator: "\n")).font(.system(size: 12, design: .monospaced)).textSelection(.enabled) }
             }
             Section {
                 HStack {
@@ -105,7 +105,7 @@ struct PluginsView: View {
                 }
             }
         }
-        .formStyle(.grouped)
+        .formStyle(PanelForm())
         .confirmationDialog("Remove “\(plugin.manifest.name)”?", isPresented: $removing) {
             Button("Move to Trash", role: .destructive) { model.remove(plugin) }
         } message: { Text("Its settings and any saved keys are deleted. The plugin itself goes to the Trash.") }
@@ -149,35 +149,43 @@ struct MakeView: View {
 
     var body: some View {
         ScrollView {
-            HStack(alignment: .top, spacing: 36) {
-                VStack(alignment: .leading, spacing: 22) {
-                    Text("A plugin is a folder with two files: one that says what it is, and a short script.").font(.title3)
+            HStack(alignment: .top, spacing: 10) {
+                VStack(alignment: .leading, spacing: 0) {
+                    PanelHeading("How It Works").padding(.bottom, 4)
+                    Text("A plugin is a folder with two files: one that says what it is, and a short script.").foregroundStyle(Look.quiet).padding(.bottom, 12)
                     step("curlybraces", "Write it in JavaScript", "It’s told when to refresh and which keys were pressed, and says what to show. There’s nothing to install. A program in any other language works too.")
                     step("rectangle.3.group", "Say what to show, not how", "Give a title, a big number, bars or tiles. The app lays them out to suit the screen.")
                     step("network", "List where it connects", "A script can only reach the hosts you list, so people can see what they’re agreeing to.")
                     step("lock", "Leave private things out", "Ask for addresses and keys as settings. The app keeps them, so your plugin is safe to share.")
+                    Hairline().padding(.bottom, 12)
                     HStack {
-                        Button("New Plugin") { create() }.buttonStyle(.glassProminent)
-                        Button("Open Plugins Folder") { openFolder() }.buttonStyle(.glass)
-                    }.controlSize(.large)
-                    if let made { Text(made).foregroundStyle(.secondary) }
-                }.frame(maxWidth: 420, alignment: .leading)
-                VStack(alignment: .leading, spacing: 18) {
-                    Screen(bitmap: PageRenderer.draw(PageContent(big: "Hello", lines: ["From my first plugin"]), softKeys: ["Back", "Wave", "", ""]), width: 396)
-                        .clipShape(.rect(cornerRadius: 10)).shadow(color: .black.opacity(0.2), radius: 8, y: 4)
-                    Text(sample).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
-                        .padding(18).frame(maxWidth: .infinity, alignment: .leading).background(.background.secondary, in: .rect(cornerRadius: 14))
-                }.frame(maxWidth: 560)
-            }.padding(32)
+                        Button("New Plugin") { create() }.buttonStyle(Filled())
+                        Button("Open Plugins Folder") { openFolder() }.buttonStyle(Outlined())
+                    }
+                    if let made { Text(made).foregroundStyle(Look.quiet).padding(.top, 10) }
+                }.frame(maxWidth: 420, alignment: .leading).panel()
+                VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        PanelHeading("What It Shows")
+                        Screen(bitmap: PageRenderer.draw(PageContent(big: "Hello", lines: ["From my first plugin"]), softKeys: ["Back", "Wave", "", ""]), width: 396).clipShape(.rect(cornerRadius: 4))
+                    }.frame(maxWidth: .infinity, alignment: .leading).panel()
+                    VStack(alignment: .leading, spacing: 10) {
+                        PanelHeading("The Whole Script")
+                        Text(sample).font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
+                            .padding(12).frame(maxWidth: .infinity, alignment: .leading).background(Look.bar, in: .rect(cornerRadius: 4))
+                    }.panel()
+                }
+            }.padding(12)
         }
+        .background(Look.page).softkeyLook()
         .navigationTitle("Make a Plugin").navigationSubtitle("")
     }
 
     private func step(_ symbol: String, _ title: String, _ text: String) -> some View {
-        HStack(alignment: .top, spacing: 14) {
-            Image(systemName: symbol).font(.title2).foregroundStyle(.tint).frame(width: 30)
-            VStack(alignment: .leading, spacing: 3) { Text(title).font(.headline); Text(text).foregroundStyle(.secondary) }.fixedSize(horizontal: false, vertical: true)
-        }
+        HStack(alignment: .top, spacing: 12) {
+            Face(symbol: symbol, size: 36)
+            VStack(alignment: .leading, spacing: 2) { Text(title).fontWeight(.medium); Text(text).foregroundStyle(Look.quiet) }.fixedSize(horizontal: false, vertical: true)
+        }.padding(.bottom, 14)
     }
 
     private func openFolder() {

@@ -7,7 +7,7 @@ public struct Update: Equatable, Sendable {
     var file: String, sha256: String, size: Int
     #if DEBUG
     /// For pictures
-    public static let example = Update(version: "0.7.0", notes: "Example notes. Home Assistant can now dim lights, and the clock is easier to read.", file: "", sha256: "", size: 0)
+    public static let example = Update(version: "0.8.0", notes: "Example notes. Home Assistant can now dim lights, and the clock is easier to read.", file: "", sha256: "", size: 0)
     #endif
 }
 

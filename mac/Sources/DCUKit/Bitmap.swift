@@ -30,7 +30,11 @@ public struct Bitmap: Equatable, Sendable {
             context.scaleBy(x: 1, y: -1)
             drawing(context)
         }
-        for y in 0..<h { for x in 0..<w where grey[y * w + x] < 128 { self[x, y] = true } }
+        grey.withUnsafeBufferPointer { grey in
+            bytes.withUnsafeMutableBufferPointer { bytes in
+                for y in 0..<h { for x in 0..<w where grey[y &* w &+ x] < 128 { bytes[y &* Self.rowBytes &+ x >> 3] |= 0x80 >> UInt8(x & 7) } }
+            }
+        }
     }
 
     /// Fit a picture to the screen
@@ -58,19 +62,27 @@ public struct Bitmap: Equatable, Sendable {
 
     /// A picture of the screen, `scale` times life size
     public func image(lit: Bool, scale: Int = 1) -> CGImage {
-        let paper: [UInt8] = lit ? [92, 168, 255, 255] : [142, 158, 120, 255]
-        let ink: [UInt8] = lit ? [8, 22, 74, 255] : [52, 64, 46, 255]
+        func pixel(_ red: UInt32, _ green: UInt32, _ blue: UInt32) -> UInt32 { (red | green << 8 | blue << 16 | 255 << 24).littleEndian }
+        let paper = lit ? pixel(92, 168, 255) : pixel(142, 158, 120), ink = lit ? pixel(8, 22, 74) : pixel(52, 64, 46)
         let w = Self.width * scale
-        var pixels = [UInt8]()
-        pixels.reserveCapacity(w * Self.height * scale * 4)
-        for y in 0..<Self.height {
-            var line = [UInt8]()
-            line.reserveCapacity(w * 4)
-            for x in 0..<Self.width { for _ in 0..<scale { line += self[x, y] ? ink : paper } }
-            for _ in 0..<scale { pixels += line }
+        // Straight into memory, as this is done for every screen that's showing, each time it changes
+        let pixels = [UInt32](unsafeUninitializedCapacity: w * Self.height * scale) { out, count in
+            count = w * Self.height * scale
+            guard let start = out.baseAddress else { return }
+            bytes.withUnsafeBufferPointer { bytes in
+                var place = start
+                for y in 0..<Self.height {
+                    let line = place
+                    for x in 0..<Self.width {
+                        let colour = bytes[y &* Self.rowBytes &+ x >> 3] & (0x80 >> UInt8(x & 7)) != 0 ? ink : paper
+                        for _ in 0..<scale { place.initialize(to: colour); place += 1 }
+                    }
+                    for _ in 1..<max(scale, 1) { place.initialize(from: line, count: w); place += w }
+                }
+            }
         }
         return CGImage(width: w, height: Self.height * scale, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4,
                        space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
-                       provider: CGDataProvider(data: Data(pixels) as CFData)!, decode: nil, shouldInterpolate: false, intent: .defaultIntent)!
+                       provider: CGDataProvider(data: pixels.withUnsafeBytes { Data($0) } as CFData)!, decode: nil, shouldInterpolate: false, intent: .defaultIntent)!
     }
 }

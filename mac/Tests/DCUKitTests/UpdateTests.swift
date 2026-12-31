@@ -121,7 +121,10 @@ import Testing
         let (folder, old, new) = try place(), image = folder.appending(path: "a.dmg")
         try tool("/usr/bin/hdiutil", "create", "-quiet", "-srcfolder", new.deletingLastPathComponent().path, "-format", "UDZO", image.path)
         #expect(Swap.isPossible(for: old))
-        let swap = try Swap.prepare(image: image, version: "0.7.0", for: old)
+        // As on a Mac without the new way
+        let missing = Swap.Opener(program: "/usr/bin/false", force: "") { _, _ in [] } close: { _ in [] }
+        #expect(Swap.Opener.diskutil.open("a.dmg", "/m") == ["image", "attach", "--readOnly", "--nobrowse", "--mountPoint", "/m", "a.dmg"])
+        let swap = try Swap.prepare(image: image, version: "0.7.0", for: old, openers: [missing, .hdiutil])
         #expect(version(old) == "0.6.0")        // not yet
         try swap.perform()
         #expect(version(old) == "0.7.0" && version(swap.other) == "0.6.0")
@@ -139,7 +142,7 @@ import Testing
         try Data("changed".utf8).write(to: new.appending(path: "Contents/Info.plist.extra"))
         #expect(throws: (any Error).self) { try Swap.prepare(new: new, version: "0.7.0", for: old) }
         #expect(throws: (any Error).self) { try Swap.prepare(new: folder.appending(path: "nothing.app"), version: "0.7.0", for: old) }
-        #expect(throws: (any Error).self) { try Swap.prepare(image: old.appending(path: "Contents/Info.plist"), version: "0.7.0", for: old) }
+        #expect(throws: (any Error).self) { try Swap.prepare(image: old.appending(path: "Contents/Info.plist"), version: "0.7.0", for: old, openers: [.hdiutil]) }
         #expect(version(old) == "0.6.0" && beside(old) == ["My Softkey.app"])
     }
 

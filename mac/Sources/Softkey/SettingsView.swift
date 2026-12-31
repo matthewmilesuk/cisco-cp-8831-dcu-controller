@@ -3,7 +3,7 @@ import SwiftUI
 
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
-    @Local private var opensAtLogin = SMAppService.mainApp.status == .enabled
+    @Local private var opensAtLogin = false     // asked for when it appears, as asking takes a moment
     @Local private var problem: String?
 
     var body: some View {
@@ -12,17 +12,17 @@ struct SettingsView: View {
             Section {
                 Toggle("Open at Login", isOn: Binding { opensAtLogin } set: { change($0) })
                 if let problem {
-                    Text(problem).font(.callout).foregroundStyle(.secondary)
+                    Text(problem).font(.small).foregroundStyle(Look.quiet)
                     if SMAppService.mainApp.status == .requiresApproval { Button("Open Login Items…") { SMAppService.openSystemSettingsLoginItems() } }
                 }
             }
             Section("Screen") {
-                Picker("Turn Backlight Off After", selection: $model.dimAfter) {
+                Choice("Turn Backlight Off After", selection: $model.dimAfter) {
                     ForEach([1, 5, 15, 30, 60], id: \.self) { Text($0 == 1 ? "1 minute" : $0 == 60 ? "1 hour" : "\($0) minutes").tag($0) }
                     Divider()
                     Text("Never").tag(0)
                 }
-                Picker("Clock", selection: $model.clockStyle) {
+                Choice("Clock", selection: $model.clockStyle) {
                     Text("Same as This Mac").tag(AppModel.ClockStyle.system)
                     Text("24-hour").tag(AppModel.ClockStyle.h24)
                     Text("12-hour").tag(AppModel.ClockStyle.h12)
@@ -37,7 +37,7 @@ struct SettingsView: View {
                 Toggle("Check Every Day", isOn: $model.checksDaily)
             } header: { Text("Updates") } footer: { Text("Softkey looks at this project’s releases on GitHub. Nothing is installed until you say so.") }
         }
-        .formStyle(.grouped).frame(width: 460).fixedSize(horizontal: false, vertical: true)
+        .formStyle(PanelForm(scrolls: false)).frame(width: 460).fixedSize(horizontal: false, vertical: true)
         .onAppear { opensAtLogin = SMAppService.mainApp.status == .enabled }
     }
 

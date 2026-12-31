@@ -37,6 +37,7 @@ V01, V02 and V03 units are on their way. For each one:
 
 ## Next: more for the Mac app
 - [ ] Downloads on the releases page, once it has been tested with a real dial pad
+- [x] An Overview, with the dial pad, live readings and how your servers have been
 - [ ] Better mute for calls
 - [x] Confirm steps, as on Linux
 - [x] The Home Assistant plugin, tested with a pretend one so far

@@ -22,12 +22,22 @@ public struct Swap: Sendable, Equatable {
     // MARK: Making it ready
 
     /// Copy the app out of the disk image and check it's the right one. Nothing has been replaced yet.
-    public static func prepare(image: URL, version: String, for app: URL) throws -> Swap {
+    public static func prepare(image: URL, version: String, for app: URL) throws -> Swap { try prepare(image: image, version: version, for: app, openers: [.diskutil, .hdiutil]) }
+
+    /// macOS 27 has a new way to open a disk image, and says the old one is on its way out. macOS 26 only has the old one.
+    struct Opener: Sendable {
+        let program: String, force: String
+        let open: @Sendable (_ image: String, _ mount: String) -> [String], close: @Sendable (_ mount: String) -> [String]
+        static let diskutil = Opener(program: "/usr/sbin/diskutil", force: "force") { ["image", "attach", "--readOnly", "--nobrowse", "--mountPoint", $1, $0] } close: { ["eject", $0] }
+        static let hdiutil = Opener(program: "/usr/bin/hdiutil", force: "-force") { ["attach", $0, "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", $1] } close: { ["detach", $0] }
+    }
+
+    static func prepare(image: URL, version: String, for app: URL, openers: [Opener]) throws -> Swap {
         let mount = FileManager.default.temporaryDirectory.appending(path: "softkey-image-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: mount, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: mount) }        // only ever an empty folder by then
-        guard run("/usr/bin/hdiutil", ["attach", image.path, "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", mount.path]) else { throw PlainError("The download couldn’t be opened.") }
-        defer { if !run("/usr/bin/hdiutil", ["detach", mount.path]) { _ = run("/usr/bin/hdiutil", ["detach", mount.path, "-force"]) } }
+        guard let opener = openers.first(where: { run($0.program, $0.open(image.path, mount.path)) }) else { throw PlainError("The download couldn’t be opened.") }
+        defer { if !run(opener.program, opener.close(mount.path)) { _ = run(opener.program, opener.close(mount.path) + [opener.force]) } }
         return try prepare(new: mount.appending(path: "Softkey.app"), version: version, for: app)
     }
 

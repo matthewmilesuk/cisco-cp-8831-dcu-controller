@@ -141,6 +141,7 @@ extension DialPadTests {
         try await wait("the news") { plugin.alert == "2 servers down" }
         plugin.refresh("all")
         try await wait("the tiles") { plugin.pages["all"]?.tiles?.map(\.state) == [.ok, .bad, .bad] }
+        #expect(plugin.pages["all"]?.tiles?.map { $0.ms != nil } == [true, false, false])     // how long it took
         plugin.press("2", on: "all")
         try await wait("one server") { plugin.pages["all"]?.title == "Gone" && plugin.pages["all"]?.big == "Down" }
         #expect(plugin.log.isEmpty)

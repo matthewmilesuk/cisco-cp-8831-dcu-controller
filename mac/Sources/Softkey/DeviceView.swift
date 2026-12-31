@@ -118,7 +118,7 @@ private struct Cap: ButtonStyle {
     }
 }
 
-/// The dial pad on a desk, lit by its own screen
+/// The dial pad, with room round it
 struct Stage: View {
     @Environment(AppModel.self) private var model
     var body: some View {
@@ -126,13 +126,6 @@ struct Stage: View {
             DeviceView(width: min(540, room.size.width - 60, (room.size.height - 60) * 1.03))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background {
-            Color(nsColor: .windowBackgroundColor).overlay {
-                Ellipse().fill(Color(red: 0.36, green: 0.66, blue: 1)).frame(width: 760, height: 460)
-                    .blur(radius: 130).opacity(model.pad.look.backlight ? 0.42 : 0).offset(y: -120)
-            }
-            .animation(.easeOut(duration: 0.4), value: model.pad.look.backlight)
-            .clipped().ignoresSafeArea()
-        }
+        .background(Look.page)
     }
 }

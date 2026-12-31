@@ -125,22 +125,22 @@ struct UpdateView: View {
         HStack(alignment: .top, spacing: 18) {
             Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 64, height: 64).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 8) {
-                Text(headline).font(.headline)
-                if let detail { Text(detail).foregroundStyle(.secondary).textSelection(.enabled) }
+                Text(headline).font(.heading)
+                if let detail { Text(detail).foregroundStyle(Look.quiet).textSelection(.enabled) }
                 if isBusy { ProgressView().progressViewStyle(.linear).padding(.top, 4) }
                 Spacer(minLength: 8)
                 HStack {
                     Spacer()
                     if case .ready(let update) = updating.state {
-                        Button("Not Now", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-                        Button("Install and Reopen") { updating.install(update) }.keyboardShortcut(.defaultAction)
+                        Button("Not Now", role: .cancel) { dismiss() }.buttonStyle(Outlined()).keyboardShortcut(.cancelAction)
+                        Button("Install and Reopen") { updating.install(update) }.buttonStyle(Filled()).keyboardShortcut(.defaultAction)
                     } else if !isBusy {
-                        Button("OK") { dismiss() }.keyboardShortcut(.defaultAction)
+                        Button("OK") { dismiss() }.buttonStyle(Filled()).keyboardShortcut(.defaultAction)
                     }
                 }
             }.fixedSize(horizontal: false, vertical: true)
         }
-        .padding(20).frame(width: 440)
+        .padding(20).frame(width: 440).softkeyLook().background(Look.page)
     }
 
     private var isBusy: Bool { switch updating.state { case .looking, .fetching: true; default: false } }

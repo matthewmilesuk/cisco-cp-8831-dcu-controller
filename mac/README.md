@@ -1,6 +1,8 @@
 # Softkey for Mac
 Turns the 8831 dial pad into a screen and keypad for your Mac. What it shows comes from plugins, and [anyone can write one](../plugins/README.md).
 
+**Overview** shows the dial pad, what's on its keys, how busy your Mac is and, with the Servers plugin, whether each server has answered in the last hour and how quickly. The readings are real, start when you open Softkey and aren't kept when you quit.
+
 Out of the box you get a clock, world clock, timer, stopwatch, your Mac's address and how busy it is. The volume and mute keys work from any page. Everything else is a plugin, and all of them can be turned off.
 
 It needs an Apple silicon Mac with macOS 26 or later. It never asks for admin rights: macOS lets ordinary apps use this kind of USB device.

@@ -3,7 +3,7 @@ import DCUKit
 import SwiftUI
 
 /// Takes pictures of the app's own windows, for checking the design:
-///     Softkey --snapshots FOLDER [--dark YES]
+///     Softkey --snapshots FOLDER [--dark] [--no-sound]
 @MainActor enum Snapshot {
     static let show = Notification.Name("SnapshotShow")
     static let settings = Notification.Name("SnapshotSettings")
@@ -24,8 +24,15 @@ import SwiftUI
             guard let window = found else { print("no window"); exit(1) }
             window.setFrame(NSRect(x: 120, y: 80, width: 1300, height: 800), display: true)
             NSApp.activate()
+            window.collectionBehavior.insert(.canJoinAllSpaces)     // a window in another Space can't be pictured
             window.makeKeyAndOrderFront(nil)
-            await check(model)
+            // --no-sound leaves out the checks that change the volume and microphone for a moment
+            await check(model, sound: !arguments.contains("--no-sound"))
+            for _ in 0..<3 { try? await Task.sleep(for: .seconds(1)) }
+            let real = model.readings.trail.latest
+            print(real != nil && real!.memory > 0.05 && real!.load >= 0 && model.readings.trail.readings(.live).count > 1 && !model.readings.facts.name.isEmpty ? "ok  " : "FAIL", "real readings arrive", real.map { "\(Say.percent($0.load)) \(Say.percent($0.memory)) \(Say.rate($0.down))" } ?? "")
+            // These pictures go on the web, so from here the readings are made up
+            model.readings.pretend()
             // These pictures go on the web, so leave out this Mac's address
             if let own = model.plugins.first(where: { $0.id == "this-computer" }) { model.setOn(own, false) }
             let ending = dark ? "-dark" : ""
@@ -57,7 +64,7 @@ import SwiftUI
                 let locked = (model.pad.connection as? SimulatedDCU)?.current.glass
                 model.setLocked(false)
                 print(locked != nil && locked != model.pad.look.screen ? "ok  " : "FAIL", "locked: the calendar is hidden")
-                let panel = NSWindow(contentViewController: NSHostingController(rootView: Form { PluginSettings(plugin: plugin, title: "Settings"); PluginAccess(manifest: plugin.manifest, isInside: true) }.formStyle(.grouped).frame(width: 520, height: 520).environment(model)))
+                let panel = NSWindow(contentViewController: NSHostingController(rootView: Form { PluginSettings(plugin: plugin, title: "Settings"); PluginAccess(manifest: plugin.manifest, isInside: true) }.formStyle(PanelForm()).frame(width: 520, height: 520).environment(model)))
                 panel.isReleasedWhenClosed = false
                 panel.orderFrontRegardless()
                 try? await Task.sleep(for: .seconds(1.5))
@@ -68,6 +75,18 @@ import SwiftUI
                 panel.close()
                 model.setOn(plugin, false)
             }
+            NotificationCenter.default.post(name: show, object: Area.overview)
+            model.go(.page(PageID("clock", "world")))
+            try? await Task.sleep(for: .seconds(2))
+            capture(window, to: folder.appending(path: "overview-servers\(ending).png"))
+            window.setFrame(NSRect(x: 120, y: 80, width: 1300, height: 1250), display: true)
+            try? await Task.sleep(for: .seconds(2))
+            capture(window, to: folder.appending(path: "overview-tall\(ending).png"))
+            window.setFrame(NSRect(x: 120, y: 80, width: 1020, height: 700), display: true)
+            try? await Task.sleep(for: .seconds(2))
+            capture(window, to: folder.appending(path: "overview-small\(ending).png"))
+            window.setFrame(NSRect(x: 120, y: 80, width: 1300, height: 800), display: true)
+            NotificationCenter.default.post(name: show, object: Area.pages)
             // A made-up track, as opening Music here would be rude
             let sample = AppModel.pluginFolder.appending(path: "sample")
             try? FileManager.default.createDirectory(at: sample, withIntermediateDirectories: true)
@@ -127,9 +146,7 @@ import SwiftUI
             if let other = NSApp.windows.first(where: { $0 !== window && $0.isVisible && $0.styleMask.contains(.titled) }) { capture(other, to: folder.appending(path: "settings\(ending).png")); other.close() } else { print("no settings window") }
             // The menu bar can't be opened from here, so show the same panel in a window
             let panel = NSPanel(contentRect: NSRect(x: 300, y: 300, width: 332, height: 340), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-            let glass = NSGlassEffectView()
-            glass.cornerRadius = 20
-            glass.contentView = NSHostingView(rootView: MenuPanel().environment(model))
+            let glass = NSHostingView(rootView: MenuPanel().environment(model).clipShape(.rect(cornerRadius: 12)))
             panel.contentView = glass
             panel.isOpaque = false
             panel.backgroundColor = .clear
@@ -148,7 +165,7 @@ import SwiftUI
     }
 
     /// Goes through what a person would do, on the pretend unit
-    private static func check(_ model: AppModel) async {
+    private static func check(_ model: AppModel, sound: Bool) async {
         func expect(_ what: String, _ right: Bool) { print(right ? "ok  " : "FAIL", what) }
         func pause(_ seconds: Double = 0.3) async { try? await Task.sleep(for: .seconds(seconds)) }
         func press(_ key: Key) async { model.pad.press(key); await pause() }
@@ -176,7 +193,7 @@ import SwiftUI
         let dark = !unit.current.backlight
         await press(.soft1)
         expect("dim: first key only lights it", dark && unit.current.backlight && model.route == .home)
-        if model.sound.volume != nil, let before = model.sound.speaker {
+        if !sound { print("--   volume and microphone left alone") } else if model.sound.volume != nil, let before = model.sound.speaker {
             model.sound.speaker = (0.25, 1)
             await press(.volumeDown)
             let stillMuted = model.sound.volume == 0
@@ -186,7 +203,7 @@ import SwiftUI
             model.sound.speaker = before
             expect("volume keys, and mute is left alone", stillMuted && up == 0.0625 && model.sound.speaker?.level == before.level && model.sound.speaker?.mute == before.mute)
         } else { print("--   this output has no volume") }
-        if model.sound.hasMic, !model.sound.isMicMuted, !model.sound.micInUse {
+        if sound, model.sound.hasMic, !model.sound.isMicMuted, !model.sound.micInUse {
             await press(.mute)
             let muted = model.sound.isMicMuted, light = unit.current.light.lightsMuteKey
             await press(.mute)
@@ -199,6 +216,22 @@ import SwiftUI
         for plugin in model.plugins where plugin.isBuiltIn { model.setOn(plugin, true) }
         await pause(0.6)
         expect("keys come back with them", model.page(on: .soft(0)) == PageID("clock", "timer"))
+        // Goes back and forth between two pages, and waits for each to be on the glass
+        for area in [Area.pages, .overview] {
+            NotificationCenter.default.post(name: show, object: area)
+            await pause(1)
+            var all: [Double] = []
+            for i in 0..<20 {
+                let old = unit.current.glass, start = ContinuousClock.now
+                model.pad.press(i % 2 == 0 ? .soft1 : .ok)
+                while unit.current.glass == old, ContinuousClock.now - start < .seconds(2) { try? await Task.sleep(for: .milliseconds(2)) }
+                all.append((ContinuousClock.now - start) / .seconds(1))
+                await pause(0.1)
+            }
+            await press(.ok)
+            all.sort()
+            expect("keys are quick on \(area.rawValue): usually \(Int(all[10] * 1000)) ms, at worst \(Int(all[19] * 1000))", all[19] < 0.25)
+        }
         expect("no packets the unit did not follow", unit.current.problems.isEmpty)
     }
 

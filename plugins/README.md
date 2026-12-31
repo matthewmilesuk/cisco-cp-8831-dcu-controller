@@ -112,6 +112,8 @@ Everything is optional. Say what you have, and the app lays it out.
 | `confirm` | Keys to ask about before you get them: `{"soft2":"Restart nginx?"}`. See [Asking first](#asking-first). |
 | `image` | Draw it all yourself: 396 x 162 pixels, 50 bytes a row, first pixel in the highest bit, 1 is dark. That's 8100 bytes, as base64. |
 
+A tile can also have `ms`, how long something took to answer in thousandths of a second. The screen doesn't show it, but an app can.
+
 A tile's `state` is `plain`, `on`, `ok` or `bad`. `on` and `bad` are solid black, so they stand out across a room. Use `bad` only for things someone should do something about.
 
 ## Asking first

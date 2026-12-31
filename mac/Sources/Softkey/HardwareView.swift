@@ -21,7 +21,7 @@ struct HardwareView: View {
                 Form {
                     Section("Connection") {
                         LabeledContent("Dial Pad") { UnitLabel().labelStyle(.titleOnly) }
-                        if case .refused(let why) = model.unit { Text(why).font(.callout).foregroundStyle(.secondary) }
+                        if case .refused(let why) = model.unit { Text(why).font(.small).foregroundStyle(Look.quiet) }
                         if let info = pad.connection?.info {
                             LabeledContent("USB ID", value: info.usbID)
                             LabeledContent("Calls Itself", value: info.name)
@@ -38,32 +38,33 @@ struct HardwareView: View {
                         }
                     }
                     Section("Screen") {
-                        Picker("Test Pattern", selection: $model.testPattern) {
+                        Choice("Test Pattern", selection: $model.testPattern) {
                             Text("None").tag(TestPattern?.none)
                             Divider()
                             ForEach(TestPattern.allCases) { Text($0.rawValue).tag(TestPattern?.some($0)) }
                         }
                         Button("Show a Picture…") { choosing = true }
-                        Slider(value: Binding { Double(pad.look.contrast) } set: { model.setContrast(Int($0.rounded())) }, in: 1...30) { Text("Contrast") }
+                        LabeledContent("Contrast") { Slider(value: Binding { Double(pad.look.contrast) } set: { model.setContrast(Int($0.rounded())) }, in: 1...30) { Text("Contrast") }.labelsHidden().frame(width: 150) }
                         Toggle("Backlight", isOn: Binding { pad.look.backlight } set: { model.setBacklight($0) })
                     }
                     Section {
-                        Picker("Colour Sent", selection: $pad.look.light) {
+                        Choice("Colour Sent", selection: $pad.look.light) {
                             Text("Off").tag(Light.off)
                             Text("ff 00 00").tag(Light.first)
                             Text("00 ff 00").tag(Light.second)
                             Text("00 00 ff").tag(Light.third)
                         }
                     } header: { Text("Key Lights") } footer: { Text("Which of these is red isn’t settled yet. A real unit will show it. The mute key can only be red.") }
-                }.formStyle(.grouped).scrollContentBackground(.hidden).frame(width: 310).background(.background.secondary)
+                }.formStyle(PanelForm()).frame(width: 330)
             }.frame(minHeight: 400, idealHeight: 580)
             Table(shown, selection: $picked) {
-                TableColumn("Time") { Text($0.time, format: .dateTime.hour().minute().second().secondFraction(.fractional(3))).monospacedDigit().foregroundStyle(.secondary) }.width(110)
-                TableColumn("") { Image(systemName: $0.isIncoming ? "arrow.down" : "arrow.up").foregroundStyle($0.isIncoming ? .green : .secondary).accessibilityLabel($0.isIncoming ? "Received" : "Sent") }.width(18)
+                TableColumn("Time") { Text($0.time, format: .dateTime.hour().minute().second().secondFraction(.fractional(3))).monospacedDigit().foregroundStyle(Look.quiet) }.width(110)
+                TableColumn("") { Image(systemName: $0.isIncoming ? "arrow.down" : "arrow.up").foregroundStyle($0.isIncoming ? Look.goodText : Look.quiet).accessibilityLabel($0.isIncoming ? "Received" : "Sent") }.width(18)
                 TableColumn("What") { Text($0.meaning) }.width(min: 120, ideal: 160, max: 220)
-                TableColumn("Bytes") { Text($0.hex).font(.system(.body, design: .monospaced)) }
-            }.frame(minHeight: 120, idealHeight: 190)
+                TableColumn("Bytes") { Text($0.hex).font(.system(size: 12, design: .monospaced)) }
+            }.scrollContentBackground(.hidden).background(Look.page).frame(minHeight: 120, idealHeight: 190)
         }
+        .softkeyLook().background(Look.page)
         .navigationTitle("Hardware").navigationSubtitle("\(shown.count) packets")
         .toolbar {
             ToolbarItem { Toggle("Hide Screen Rows", systemImage: "line.3.horizontal.decrease", isOn: $hidesRows).help("Leave out the packets that draw the screen") }
