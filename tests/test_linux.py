@@ -482,6 +482,15 @@ class PackageTest(unittest.TestCase):
             self.assertIn(' root/root ', line)
         self.assertRegex(self.listing, r'-rw-r----- .* \./etc/softkey/config\.toml')
 
+    def test_same_commands_as_the_installer(self):
+        for name, program in (('usr/bin/softkey', 'softkey.py'), ('usr/sbin/softkey-update', 'update.py')):
+            self.assertIn(f' ./{name} -> /opt/softkey/linux/{program}\n', self.listing)
+            self.assertIn(f'ln -sf "$app/linux/{program}" /{name}\n', self.installer)
+            self.assertRegex(self.listing, rf'-rwxr-xr-x .* \./opt/softkey/linux/{re.escape(program)}\n')
+        version = (HERE.parent / 'linux/version.txt').read_text()
+        self.assertEqual((self.root / 'opt/softkey/linux/version.txt').read_text(), version)
+        self.assertIn(f'Version: {version}', (self.root / 'DEBIAN/control').read_text())
+
     def test_settings_are_kept(self):
         self.assertIn('/etc/softkey/config.toml', (self.root / 'DEBIAN/conffiles').read_text().split())
 

@@ -31,6 +31,18 @@ def text_of(value):
     return ' '.join(str(value).split()) if value is not None else ''
 
 
+def wrap(text, width=380, size=17):
+    """As many lines as it needs"""
+    lines = ['']
+    for word in text.split():
+        longer = f'{lines[-1]} {word}'.strip()
+        if lines[-1] and font(size).getlength(longer) > width:
+            lines.append(word)
+        else:
+            lines[-1] = longer
+    return lines
+
+
 def list_of(value, most):
     return value[:most] if isinstance(value, list) else []
 

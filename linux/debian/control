@@ -3,7 +3,7 @@ Version: @VERSION@
 Architecture: all
 Maintainer: Softkey <noreply@example.com>
 Installed-Size: @SIZE@
-Depends: systemd, adduser, procps, python3 (>= 3.11), python3-pil, python3-usb, fonts-dejavu-extra, iproute2, iputils-ping, netcat-openbsd, curl
+Depends: systemd, adduser, procps, python3 (>= 3.11), python3-pil, python3-usb, fonts-dejavu-extra, iproute2, iputils-ping, netcat-openbsd, curl, openssl, ca-certificates
 Recommends: udev
 Suggests: nodejs
 Section: utils
