@@ -17,8 +17,8 @@ public struct Updates: Sendable {
     public enum Found: Equatable, Sendable { case notSetUp, nothingYet, latest, newer(Update) }
     typealias Get = @Sendable (URL, _ limit: Int) async throws -> Download.Reply
 
-    /// The public half of the key that signs releases. It's empty until the project has one.
-    static let key = ""
+    /// The public half of the key that signs releases
+    static let key = "3rK5kyo8k8Ly9hy/9rR3XqQnc8uijf6Pj5qSwKJnsxI="
     static let address = URL(string: "https://github.com/matthewmilesuk/cisco-cp-8831-dcu-controller/releases/latest/download/")!
     static let biggest = 100 << 20
 
