@@ -1,14 +1,17 @@
 # Softkey on an ESP32
 Runs the dial pad entirely by itself. No server and no computer: just the dial pad, a small board and power. You set it up from a web page on your phone.
 
-![The website on a phone: the dial pad with working keys, the list of plugins, and a plugin being looked at before it's added](images/website.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/website-dark.png">
+  <img alt="The website’s Overview: facts about the board, the dial pad with working keys, what its keys open, a graph of the chip’s temperature, plugins and recent activity. It’s a pretend board, so the readings are made up." src="images/website.png">
+</picture>
 
 > **Where it's up to:** early. On a real ESP32-S3-ETH, version 0.1.0 was set up from a phone, joined a home Wi-Fi network and showed its website. It also ran plugins, and stored an update and went back from a bad one. That was all with a *pretend* dial pad. **It hasn't yet been tried with a real dial pad or a network cable.** The [full list](#what-has-been-tested) is below.
 
 ## What it does
 - **A page of its own:** its name, address and the time, with a clock, timer, stopwatch and world clock out of the box.
 - **Plugins in JavaScript,** the same ones as on Linux. Servers and Home Assistant are included, and off until you turn them on. Add your own from a `.zip`, a folder or a link.
-- **A website** with the live screen and working keys. Choose what each key opens, and change plugins, Wi-Fi, time and updates.
+- **[A website](#the-website)** with the live screen and working keys. Choose what each key opens, see how the board is doing, and change plugins, Wi-Fi, time and updates.
 - **Wired or Wi-Fi.** A cable is used first, if the board has a socket and one is plugged in.
 - **An API,** so other systems can press keys, show an alert or read the screen.
 
@@ -97,6 +100,22 @@ To change it later, press **More**, **About**, then **Wi-Fi**. **Password**, bes
 
 If your Wi-Fi can't be reached for a minute, the list comes back, and Softkey carries on trying the network it has. A new one that doesn't work never replaces one that did.
 
+## The website
+![On a phone: the Overview, choosing what a key opens, a plugin that needs a look, and the activity list](images/website-phone.png)
+
+| | |
+| :--- | :--- |
+| **Overview** | The dial pad, live, with keys that work. On a computer you can type on it too: numbers, `*`, `#`, the up and down arrows, Enter for the centre key and Escape for soft key 1. Below it are the chip's temperature, how the network has been, your plugins, and what happened lately. |
+| **Keys** | What each key opens. Choose one from the list, or on the drawing of the dial pad. |
+| **Plugins** | Turn them on and off, change their settings, and add your own. |
+| **Activity** | Alerts, plugin problems, Wi-Fi changes, updates and restarts. |
+| **Settings** | Everything else, by subject. |
+
+- It follows your phone or computer between light and dark, and has a layout of its own for phones. It all works from a keyboard.
+- **The graph and the activity list are only kept in memory,** so a restart empties them. They go back a day, and 100 things. If there was no reading, there's a gap.
+- **Activity never lists which keys were pressed, or anything typed.** It says when Wi-Fi changed, but not its name. It does show the words of alerts, as the dial pad did.
+- Nothing is fetched from anywhere else, so it works without the internet. That includes the page on the hotspot. It's 87 KB the first time, and the font, which is over half of that, isn't asked for again.
+
 ## Keeping it safe
 - **The website is plain http.** Someone else on your network could read what you type, including the password. Use one you don't use anywhere else. **Never open it to the internet.**
 - The password is stored as a slow, salted hash. Wrong ones mean a longer and longer wait.
@@ -132,7 +151,7 @@ The same as [everywhere else](../plugins/README.md), with these differences:
 | :--- | :--- |
 | [`core/`](core) | Everything that matters, in plain C++ that also runs on a computer: pages, keys, plugins, the website's addresses, Wi-Fi decisions |
 | [`main/`](main) | The board: network, USB, storage, the web server |
-| [`web/`](web) | The website. No framework and nothing from elsewhere. |
+| [`web/`](web) | The website. No framework and nothing from elsewhere. Colours, sizes and shared parts come from `design.css`, which isn't edited here. What it lacks is in `softkey.css`. |
 | [`plugins/`](plugins) | The ones built in, along with [Home Assistant](../plugins/optional/home-assistant) |
 | [`tests/`](tests) | See below |
 
@@ -141,11 +160,12 @@ It never changes the dial pad's own firmware. It only sends the screen, backligh
 ## Testing
 ```
 make -f tests/Makefile && python3 -m unittest discover -s tests -p test_host.py     # on this computer, about two minutes
+python3 -m unittest discover -s tests -p test_website.py                            # the website, in Chrome
 tests/build_qemu.sh && python3 -m unittest discover -s tests -p test_qemu.py        # the real firmware, emulated
 build-host/softkey-host 8080 /tmp/softkey                                           # try the website, at http://127.0.0.1:8080
 ```
 
-These need Pillow, OpenCV (to read the QR code), the DejaVu fonts, OpenSSL and zlib. The second needs ESP-IDF's QEMU. Its Bluetooth test also needs `IDF_PATH`, protobuf and cryptography, or is left out. If ESP-IDF's own Python has no Pillow, build with it, then run the tests from another terminal.
+These need Pillow, OpenCV (to read the QR code), the DejaVu fonts, OpenSSL and zlib. The website's need Playwright and Chrome. The last needs ESP-IDF's QEMU. Its Bluetooth test also needs `IDF_PATH`, protobuf and cryptography, or is left out. If ESP-IDF's own Python has no Pillow, build with it, then run the tests from another terminal.
 
 **A real board without a dial pad:** this build has a pretend one, and keeps the console on the USB socket. Its commands are at the top of [`pad_pretend.cpp`](main/pad_pretend.cpp).
 
@@ -159,7 +179,9 @@ idf.py -B build-trial -DSDKCONFIG=build-trial/sdkconfig -DSDKCONFIG_DEFAULTS="sd
 | Pages, keys, questions, alerts | ✓ | ✓ | Some |
 | Plugins, and their limits | ✓ | ✓ | ✓ |
 | Home Assistant and Servers, against stand-ins | ✓ | Home Assistant | |
-| Website: password, login | ✓ | ✓ | ✓ |
+| Website: password, signing in | ✓ | ✓ | ✓ |
+| The website's new look (0.4.0), in Chrome | ✓ | Served, not looked at | **Not yet** |
+| History and activity | ✓ | ✓, without a temperature | **Not yet** |
 | Adding a plugin from a file | ✓ | ✓ | Through the console |
 | Adding from an https link | | ✓ | |
 | Settings kept through a restart | ✓ | ✓ | ✓ |
@@ -177,4 +199,4 @@ idf.py -B build-trial -DSDKCONFIG=build-trial/sdkconfig -DSDKCONFIG_DEFAULTS="sd
 The QR code is read back by a test, but no phone has been pointed at one on a real screen.
 
 ## Credits
-The screen's letters are [DejaVu Sans Condensed Bold](https://dejavu-fonts.github.io), whose [licence](https://dejavu-fonts.github.io/License.html) allows it. Plugins run in [QuickJS-ng](https://github.com/quickjs-ng/quickjs) (MIT). Storage is [littlefs](https://github.com/littlefs-project/littlefs) (BSD) through [esp_littlefs](https://github.com/joltwallet/esp_littlefs) (MIT). QR codes are made by [Nayuki's generator](https://www.nayuki.io/page/qr-code-generator-library) (MIT). Signatures are checked with [Monocypher](https://monocypher.org) (public domain). Time zones come from the [IANA list](https://www.iana.org/time-zones). The ESP32-S3-ETH's pins are from [Waveshare's circuit diagram](https://files.waveshare.com/wiki/ESP32-S3-ETH/ESP32-S3-ETH-Schematic.pdf).
+The website's letters are [Inter](https://rsms.me/inter/), under the [SIL Open Font License](web/OFL-Inter.txt). The dial pad's are [DejaVu Sans Condensed Bold](https://dejavu-fonts.github.io), whose [licence](https://dejavu-fonts.github.io/License.html) allows it. Plugins run in [QuickJS-ng](https://github.com/quickjs-ng/quickjs) (MIT). Storage is [littlefs](https://github.com/littlefs-project/littlefs) (BSD) through [esp_littlefs](https://github.com/joltwallet/esp_littlefs) (MIT). QR codes are made by [Nayuki's generator](https://www.nayuki.io/page/qr-code-generator-library) (MIT). Signatures are checked with [Monocypher](https://monocypher.org) (public domain). Time zones come from the [IANA list](https://www.iana.org/time-zones). The ESP32-S3-ETH's pins are from [Waveshare's circuit diagram](https://files.waveshare.com/wiki/ESP32-S3-ETH/ESP32-S3-ETH-Schematic.pdf).
