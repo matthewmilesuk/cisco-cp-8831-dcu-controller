@@ -1,7 +1,7 @@
 import DCUKit
 import SwiftUI
 
-/// Everything at a glance, with the dial pad in the middle of it
+/// Everything at a glance: the facts in a narrow column, then the dial pad and what goes with it
 struct OverviewView: View {
     @Environment(AppModel.self) private var model
     var go: (Area) -> Void
@@ -9,59 +9,68 @@ struct OverviewView: View {
 
     var body: some View {
         ScrollView {
-            HStack(alignment: .top, spacing: 10) {
-                VStack(spacing: 10) {
-                    StatusPanel(go: go)
-                    SoundPanel()
-                }.frame(width: 280)
-                VStack(spacing: 10) {
+            HStack(alignment: .top, spacing: Design.gap2) {
+                VStack(spacing: Design.gap2) {
+                    FactsCard(go: go)
+                    ActionsCard(go: go)
+                }.frame(width: Design.side)
+                VStack(spacing: Design.gap2) {
                     ViewThatFits(in: .horizontal) {
-                        HStack(alignment: .top, spacing: 10) {
-                            pad.frame(minWidth: 420, maxHeight: .infinity).layoutPriority(1)
-                            keys.frame(minWidth: 310, maxHeight: .infinity, alignment: .top)
+                        HStack(alignment: .top, spacing: Design.gap2) {
+                            pad.frame(minWidth: 416, maxHeight: .infinity, alignment: .top).layoutPriority(1)
+                            keys.frame(minWidth: Design.side, maxHeight: .infinity, alignment: .top)
                         }.fixedSize(horizontal: false, vertical: true)
-                        VStack(spacing: 10) { pad; keys }
+                        VStack(spacing: Design.gap2) { pad; keys }
                     }
                     Activity()
-                    if model.plugins.contains(where: { $0.id == "servers" && model.isOn($0) }) { ServersPanel { open(PageID("servers", "all")) } }
+                    if model.plugins.contains(where: { $0.id == "servers" && model.isOn($0) }) {
+                        ServersCard { model.go(.page(PageID("servers", "all"))); go(.pages) } settings: { chosenPlugin = "servers"; go(.plugins) }
+                    }
                     PluginTiles { if let id = $0 { chosenPlugin = id }; go(.plugins) }
                 }.frame(maxWidth: .infinity)
-            }.padding(12)
+            }.padding(Design.gap3)
         }
-        .background(Look.page).softkeyLook()
-        .navigationTitle("Overview").navigationSubtitle("")
+        .background(Color(Design.bg)).softkeyLook()
+        .navigationTitle(Area.overview.title).navigationSubtitle("")
     }
 
     private var pad: some View {
-        DeviceView(width: 372).padding(.top, 14).padding(.bottom, 24).frame(maxWidth: .infinity).panel()
+        VStack(alignment: .leading, spacing: Design.gap2) {
+            CardHeading("Showing now")
+            DeviceView(width: 392).frame(maxWidth: .infinity).padding(.vertical, Design.gap1)
+        }.frame(maxHeight: .infinity, alignment: .top).card()
     }
-    private var keys: some View { KeysPanel { model.go(.home); go(.pages) } }
-
-    private func open(_ page: PageID) {
-        model.go(.page(page))
-        go(.pages)
-    }
+    private var keys: some View { KeysCard { model.go(.home); go(.pages) } }
 }
 
 // Each of these is a view of its own, so it's only redrawn for its own news
 
-private struct KeysPanel: View {
+private struct KeysCard: View {
     @Environment(AppModel.self) private var model
     var change: () -> Void
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            PanelHeading("On the Keys") { LinkButton("Change", action: change) }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 3), spacing: 6) {
-                let route = model.route
-                KeyTile(name: "Home", detail: "Centre Key", bitmap: model.bitmap(for: .home), isShowing: route == .home) { model.go(.home) }.equatable()
-                ForEach(Slot.all, id: \.self) { slot in
-                    if let page = model.page(on: slot) {
-                        KeyTile(name: model.name(of: page), detail: slot.name, bitmap: model.bitmap(for: .page(page)), isShowing: route == .page(page)) { model.go(.page(page)) }.equatable()
-                    }
-                }
-            }
+        VStack(alignment: .leading, spacing: 0) {
+            CardHeading("What the keys open") { LinkButton("Change", action: change) }.padding(.bottom, Design.gap2)
+            HStack { Text("Key").frame(width: 104, alignment: .leading); Text("Opens"); Spacer(minLength: 0) }.font(.heading).foregroundStyle(.tone(Design.text1)).padding(.horizontal, Design.gap2).frame(height: 28)
+            Hairline()
+            row("Centre key", "Home", .home)
+            ForEach(Slot.all, id: \.self) { slot in if let page = model.page(on: slot) { row(slot.name, model.name(of: page), .page(page)) } }
             Spacer(minLength: 0)
-        }.panel()
+        }.card()
+    }
+
+    private func row(_ key: String, _ name: String, _ route: AppModel.Route) -> some View { KeyRow(key: key, name: name, isShowing: model.route == route) { model.go(route) } }
+}
+
+private struct KeyRow: View {
+    let key: String, name: String, isShowing: Bool, open: () -> Void
+    @Local private var isOver = false
+    var body: some View {
+        Button(action: open) {
+            HStack { Text(key).frame(width: 104, alignment: .leading); Text(name).foregroundStyle(.tone(Design.text1)); Spacer(minLength: 0) }.lineLimit(1)
+                .padding(.horizontal, Design.gap2).frame(height: Design.row - 1).background(isShowing ? Color(Design.blueTint2) : isOver ? Color(Design.faint) : .clear).contentShape(.rect)
+        }.buttonStyle(.plain).onHover { isOver = $0 }.help("Show \(name) on the dial pad").accessibilityAddTraits(isShowing ? .isSelected : [])
+        Hairline()
     }
 }
 
@@ -69,158 +78,138 @@ private struct PluginTiles: View {
     @Environment(AppModel.self) private var model
     var open: (Plugin.ID?) -> Void
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            PanelHeading("Plugins") { LinkButton("See all") { open(nil) } }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 4)], spacing: 6) {
+        VStack(alignment: .leading, spacing: Design.gap2) {
+            CardHeading("Plugins") { LinkButton("See all") { open(nil) } }
+            if model.plugins.isEmpty { Missing("No plugins", "Add one from a folder or a link.") { Button("Add a plugin") { open(nil) }.buttonStyle(Plain()) } }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: Design.gap2, alignment: .top)], alignment: .leading, spacing: Design.gap2) {
                 ForEach(model.plugins) { plugin in
                     let health = model.health(of: plugin)
-                    TileButton(name: plugin.manifest.name, detail: health.words, symbol: plugin.manifest.symbol ?? "puzzlepiece.extension", ring: health.ring, detailColour: health.text) { open(plugin.id) }
+                    TileButton(name: plugin.manifest.name, detail: health.words, symbol: plugin.manifest.symbol ?? "puzzlepiece.extension", ring: health.ring) { open(plugin.id) }
                 }
             }
-        }.panel()
+        }.card()
     }
 }
 
-/// What a key opens, as it looks now. The ring is on the one that's showing.
-private struct KeyTile: View, @MainActor Equatable {
-    static func == (a: Self, b: Self) -> Bool { a.name == b.name && a.detail == b.detail && a.isShowing == b.isShowing && a.bitmap == b.bitmap }
-    let name: String, detail: String, bitmap: Bitmap, isShowing: Bool
-    let action: () -> Void
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: 3) {
-                Screen(bitmap: bitmap, width: 76).clipShape(.rect(cornerRadius: 3)).padding(3)
-                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(isShowing ? Look.accent : Look.ring, lineWidth: isShowing ? 2 : 1)).padding(.bottom, 3)
-                Text(name).lineLimit(1)
-                Text(detail).font(.small).foregroundStyle(isShowing ? Look.accent : Look.quiet).lineLimit(1)
-            }.frame(maxWidth: .infinity).padding(.vertical, 6).contentShape(.rect)
-        }.buttonStyle(TilePress()).accessibilityElement(children: .combine).accessibilityAddTraits(isShowing ? .isSelected : [])
-    }
-}
-
-/// How a plugin is, in a word and a colour
-struct Health { var words: String, ring: Color, text: Color }
+/// How a plugin is: a word, and a ring
+struct Health { var words: String, ring: Ring, text = Design.text3 }
 extension AppModel {
     func health(of plugin: Plugin) -> Health {
         switch plugin.status {
-        case .off: Health(words: "Off", ring: Look.ring, text: Look.quiet)
-        case .stopped: Health(words: "Stopped", ring: Look.bad, text: Look.badText)
-        case .running where (plugin.inside as? CalendarPlugin)?.access == .refused: Health(words: "No access", ring: Look.amber, text: Look.amberText)
-        case .running where plugin.alert != nil: Health(words: plugin.alert!, ring: Look.amber, text: Look.amberText)
-        case .running: Health(words: "On", ring: Look.accent, text: Look.accent)
+        case .off: Health(words: "Off", ring: .off)
+        case .stopped: Health(words: "Stopped", ring: .bad, text: Design.badText)
+        case .running where (plugin.inside as? CalendarPlugin)?.access == .refused: Health(words: "No access", ring: .warn, text: Design.warnText)
+        case .running where (plugin.inside as? CalendarPlugin)?.access == .notAsked: Health(words: "Waiting for your answer", ring: .warn, text: Design.warnText)
+        case .running where plugin.alert != nil: Health(words: plugin.alert!, ring: .warn, text: Design.warnText)
+        case .running: Health(words: "Working", ring: .good)
         }
     }
 }
 
-private struct StatusPanel: View {
+private struct FactsCard: View {
     @Environment(AppModel.self) private var model
     var go: (Area) -> Void
 
     var body: some View {
-        let readings = model.readings, now = readings.trail.latest, on = model.plugins.filter(model.isOn), stopped = on.filter { if case .stopped = $0.status { true } else { false } }
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
-                PadDrawing().frame(width: 30, height: 30)
-                Text(readings.facts.name).font(.heading).lineLimit(1)
-            }.padding(.bottom, 8)
-            row("Dial pad") { UnitLabel().labelStyle(.titleOnly) }
-            row("Address") { Text(readings.facts.address ?? "No network").textSelection(.enabled) }
-            if let started = readings.facts.started { row("Up for") { Text(Say.since(started)) } }
-            row("macOS") { Text(Self.system) }
-            row("Softkey") { Text(Updating.version) }
-            Hairline().padding(.vertical, 8)
-            row("Plugins running", Look.accent) { Text("\(on.count - stopped.count) of \(on.count)").fontWeight(.medium).foregroundStyle(stopped.isEmpty ? Look.goodText : Look.badText) }
-            row("Network") {
-                HStack(spacing: 8) {
-                    Text("↓ \(Say.rate(now?.down ?? 0))").foregroundStyle(Look.cyanText)
-                    Text("↑ \(Say.rate(now?.up ?? 0))").foregroundStyle(Look.purple)
-                }.fontWeight(.medium).accessibilityElement(children: .ignore).accessibilityLabel("Receiving \(Say.rate(now?.down ?? 0)), sending \(Say.rate(now?.up ?? 0))")
+        let readings = model.readings, now = readings.trail.latest
+        VStack(alignment: .leading, spacing: Design.gap2) {
+            HStack(spacing: Design.gap3) {
+                Face(symbol: "candybarphone", ring: unit.ring)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(readings.facts.name).font(.title).foregroundStyle(.tone(Design.text1)).lineLimit(1).help(readings.facts.name)
+                    Text(unit.words).foregroundStyle(.tone(Design.text3)).lineLimit(1)
+                }
             }
-            spark.frame(height: 40).padding(.top, 6)
-            HStack(spacing: 6) {
-                chip("Load", now.map { Say.percent($0.load) }); chip("Memory", now.map { Say.percent($0.memory) }); chip("Disk", readings.facts.disk.map(Say.percent))
-            }.padding(.vertical, 10)
-            VStack(spacing: 8) {
-                Button("Test the Dial Pad") { go(.hardware) }
-                Button("Add a Plugin") { go(.plugins) }
-            }.buttonStyle(Outlined(wide: true))
-        }.panel()
+            LabeledContent("Address") { Text(readings.facts.address ?? "No network").textSelection(.enabled) }
+            if let started = readings.facts.started { LabeledContent("Up for", value: Say.since(started)) }
+            LabeledContent("macOS", value: Self.system)
+            LabeledContent("Softkey", value: Updating.version)
+            LabeledContent("Volume", value: model.sound.volume.map(Say.percent) ?? "Set on the speaker")
+            LabeledContent("Microphone") { Text(!model.sound.hasMic ? "None" : model.sound.isMicMuted ? "Muted" : "On") }
+            LabeledContent("Network") {
+                HStack(spacing: Design.gap3) {
+                    Text("↓ \(now.map { Say.rate($0.down) } ?? "-")").foregroundStyle(.tone(Design.incomingText)).help("Coming in")
+                    Text("↑ \(now.map { Say.rate($0.up) } ?? "-")").foregroundStyle(.tone(Design.outgoingText)).help("Going out")
+                }.accessibilityElement(children: .ignore).accessibilityLabel(now.map { "\(Say.rate($0.down)) in, \(Say.rate($0.up)) out" } ?? "No reading yet")
+            }
+            spark
+            HStack(spacing: Design.gap1) {
+                pad("Load", now.map { Say.percent($0.load) }); pad("Memory", now.map { Say.percent($0.memory) }); pad("Disk", readings.facts.disk.map(Say.percent))
+            }.padding(.top, Design.gap1)
+            Button("Test the dial pad") { go(.hardware) }.buttonStyle(Outlined()).padding(.top, Design.gap1)
+        }.labeledContentStyle(Fact()).lineLimit(1).card()
+    }
+
+    private var unit: (words: String, ring: Ring) {
+        switch model.unit {
+        case .real: ("Dial pad plugged in", .good)
+        case .pretend: ("Pretend dial pad", .off)
+        case .missing: ("No dial pad plugged in", .off)
+        case .refused: ("Dial pad can’t be used", .warn)
+        }
     }
 
     private static let system: String = { let v = ProcessInfo.processInfo.operatingSystemVersion; return "\(v.majorVersion).\(v.minorVersion)" + (v.patchVersion > 0 ? ".\(v.patchVersion)" : "") }()
 
     private var spark: some View {
         let pieces = model.readings.trail.lines(.live), top = max(pieces.flatMap { $0 }.map { max($0.down, $0.up) }.max() ?? 0, 10_000) * 1.1
-        return Sparkline(pieces: pieces, lines: [GraphLine(id: "down", colour: Look.cyan, isFilled: true) { $0.down / top }, GraphLine(id: "up", colour: Look.purple) { $0.up / top }])
+        return Sparkline(pieces: pieces, lines: [GraphLine(id: "in", tone: Design.incoming, area: Design.incomingArea, width: 1.25) { $0.down / top }, GraphLine(id: "out", tone: Design.outgoing, width: 1.25) { $0.up / top }])
     }
 
-    private func row(_ name: String, _ colour: Color = Look.text, @ViewBuilder value: () -> some View) -> some View {
-        LabeledContent { value().lineLimit(1) } label: { Text(name).foregroundStyle(colour) }.labeledContentStyle(Row()).frame(height: 26)
-    }
-
-    private func chip(_ name: String, _ value: String?) -> some View {
-        HStack(spacing: 4) { Text(name).foregroundStyle(Look.quiet); Text(value ?? "–").fontWeight(.medium).monospacedDigit() }
-            .font(.small).lineLimit(1).frame(maxWidth: .infinity).frame(height: 30).background(Look.bar, in: .rect(cornerRadius: 4)).accessibilityElement(children: .combine)
+    private func pad(_ name: String, _ value: String?) -> some View {
+        VStack(spacing: 0) { Text(name).font(.label).foregroundStyle(.tone(Design.text3)); Text(value ?? "-").foregroundStyle(.tone(Design.text1)) }
+            .padding(.vertical, 6).frame(maxWidth: .infinity).background(Color(Design.faint), in: .rect(cornerRadius: Design.corner)).accessibilityElement(children: .combine)
     }
 }
 
-/// The dial pad in a few lines
-private struct PadDrawing: View {
-    var body: some View {
-        Canvas { context, size in
-            let u = size.width / 30
-            func box(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ r: CGFloat) -> Path { Path(roundedRect: CGRect(x: x * u, y: y * u, width: w * u, height: h * u), cornerRadius: r * u) }
-            context.fill(box(1, 1, 28, 28, 4), with: .color(Look.bar))
-            context.stroke(box(1, 1, 28, 28, 4), with: .color(Look.quiet), lineWidth: 1)
-            context.fill(box(5, 5, 20, 8, 1), with: .color(Look.accent.opacity(0.75)))
-            for row in 0..<3 { for column in 0..<4 { context.fill(box(5.5 + CGFloat(column) * 5.3, 16 + CGFloat(row) * 3.8, 3.4, 2, 0.6), with: .color(Look.quiet)) } }
-        }.accessibilityHidden(true)
-    }
-}
-
-/// The Mac's own volume and microphone, which the keys change
-private struct SoundPanel: View {
+private struct ActionsCard: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.openWindow) private var openWindow
+    var go: (Area) -> Void
     var body: some View {
-        VStack(spacing: 0) {
-            LabeledContent("Volume", value: model.sound.volume.map(Say.percent) ?? "Fixed").frame(height: 26)
-            Hairline().padding(.vertical, 6)
-            HStack {
-                Text("Microphone")
-                Spacer()
-                Text(!model.sound.hasMic ? "None" : model.sound.isMicMuted ? "Off" : "On").foregroundStyle(model.sound.isMicMuted ? Look.badText : Look.quiet)
-                if model.sound.hasMic { Button(model.sound.isMicMuted ? "Turn On" : "Mute") { model.toggleMic() }.buttonStyle(Outlined()) }
-            }.frame(height: 28)
-        }.labeledContentStyle(Row()).panel()
+        VStack(alignment: .leading, spacing: Design.gap2) {
+            CardHeading("Quick actions")
+            if model.sound.hasMic { LinkButton(model.sound.isMicMuted ? "Turn the microphone on" : "Mute the microphone") { model.toggleMic() } }
+            LinkButton("Add a plugin") { go(.plugins) }
+            LinkButton("Check for updates") { model.showUpdates(with: openWindow) }
+        }.frame(maxWidth: .infinity, alignment: .leading).card()
     }
 }
 
-private struct ServersPanel: View {
+private struct ServersCard: View {
     @Environment(AppModel.self) private var model
     var open: () -> Void
+    var settings: () -> Void
     var body: some View {
         let checks = model.readings.checks, now = checks.names.compactMap { checks.checks($0).last?.time }.max() ?? Date()
-        VStack(alignment: .leading, spacing: 10) {
-            PanelHeading("Servers") { LinkButton("See on the dial pad", action: open) }
+        VStack(alignment: .leading, spacing: Design.gap2) {
+            CardHeading("Servers in the last hour") { LinkButton("Show on the dial pad", action: open) }
             if checks.names.isEmpty {
-                Text("Nothing to show yet. Add your servers in the plugin’s settings.").foregroundStyle(Look.quiet)
+                Missing("No servers yet", "Say which ones to watch in the plugin’s settings.") { Button("Choose servers", action: settings).buttonStyle(Plain()) }
             } else {
-                Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 11) {
+                Grid(alignment: .leading, horizontalSpacing: Design.gap3, verticalSpacing: Design.gap2) {
                     ForEach(checks.names, id: \.self) { name in
                         let last = checks.checks(name).last
                         GridRow {
-                            Text(name).lineLimit(1).frame(maxWidth: 130, alignment: .leading)
-                            QualityBar(stretches: checks.bar(name, seconds: 3600, now: now)).frame(maxWidth: .infinity)
-                            Text(words(last)).foregroundStyle(last?.state == .down ? Look.badText : last?.state == .slow ? Look.amberText : Look.quiet).monospacedDigit().frame(minWidth: 76, alignment: .trailing)
+                            Text(name).lineLimit(1).frame(maxWidth: 140, alignment: .leading).help(name)
+                            StateStrip(stretches: checks.bar(name, seconds: 3600, now: now)).frame(maxWidth: .infinity)
+                            Text(words(last)).foregroundStyle(.tone(last?.state == .down ? Design.badText : last?.state == .slow ? Design.warnText : Design.text3)).frame(minWidth: 92, alignment: .trailing)
                         }.accessibilityElement(children: .combine)
                     }
                 }
-                HStack { Text("An hour ago"); Spacer(); Text("Green answered, amber was slow, red didn’t"); Spacer(); Text("Now") }.font(.system(size: 11)).foregroundStyle(Look.quiet)
+                HStack(spacing: Design.gap3) {
+                    part("Answered", Design.goodStrip); part("Took over a second", Design.warnStrip); part("No answer", Design.badFill); part("Not checked", Design.line2)
+                    Spacer(minLength: 0)
+                    Text("Now")
+                }.font(.label).foregroundStyle(.tone(Design.text3)).lineLimit(1)
             }
-        }.panel()
+        }.card()
+    }
+    private func part(_ name: String, _ tone: Design.Tone) -> some View {
+        HStack(spacing: 6) { RoundedRectangle(cornerRadius: 2).fill(Color(tone)).frame(width: 12, height: 8); Text(name) }
     }
     private func words(_ check: Check?) -> String {
         guard let check else { return "Checking" }
-        return check.state == .down ? "Down" : check.milliseconds.map(Say.milliseconds) ?? "Up"
+        return check.state == .down ? "No answer" : check.milliseconds.map(Say.milliseconds) ?? "Answered"
     }
 }

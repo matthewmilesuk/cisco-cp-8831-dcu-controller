@@ -14,118 +14,74 @@ struct Screen: View {
     }
 }
 
-/// The dial pad as an object. Its keys work.
+/// The dial pad, drawn flat in its own few colours. Its keys work.
 struct DeviceView: View {
     @Environment(AppModel.self) private var model
-    var width: CGFloat = 540
-    private var u: CGFloat { width / 560 }
+    var width: CGFloat = 392
+    private var u: CGFloat { width / 380 }
     private var look: DialPad.Look { model.pad.look }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 38 * u, style: .continuous)
         VStack(spacing: 0) {
-            glass
-            keypad.padding(.horizontal, 34 * u).padding(.top, 22 * u).padding(.bottom, 30 * u)
+            VStack(spacing: 10 * u) {
+                Screen(bitmap: look.screen, lit: look.backlight, width: 328 * u).clipShape(.rect(cornerRadius: 3 * u)).accessibilityLabel("The dial pad’s screen")
+                HStack(spacing: 0) { ForEach([Key.soft1, .soft2, .soft3, .soft4], id: \.self) { key in cap(key, width: 54, height: 13, radius: 4) { Color.clear }.frame(maxWidth: .infinity) } }.frame(width: 328 * u)
+            }.padding(.top, 18 * u).padding(.bottom, 8 * u).frame(maxWidth: .infinity).background(Color(Design.padTop))
+            keypad.padding(.horizontal, 22 * u).padding(.top, 18 * u).padding(.bottom, 24 * u)
         }
-        .frame(width: width)
-        .background(LinearGradient(colors: [Color(white: 0.27), Color(white: 0.19)], startPoint: .top, endPoint: .bottom))
-        .clipShape(shape)
-        .overlay(shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.34), .white.opacity(0.03), .black.opacity(0.35)], startPoint: .top, endPoint: .bottom), lineWidth: 1.2))
-        .shadow(color: .black.opacity(0.28), radius: 34 * u, y: 26 * u)
-        .shadow(color: .black.opacity(0.22), radius: 5 * u, y: 3 * u)
-        .environment(\.colorScheme, .dark)
-    }
-
-    private var glass: some View {
-        VStack(spacing: 18 * u) {
-            Screen(bitmap: look.screen, lit: look.backlight, width: width - 84 * u)
-                .clipShape(.rect(cornerRadius: 3))
-                .overlay {  // light falling across the glass
-                    LinearGradient(stops: [.init(color: .white.opacity(0.13), location: 0), .init(color: .white.opacity(0.03), location: 0.38), .init(color: .clear, location: 0.385)],
-                                   startPoint: .topLeading, endPoint: .bottomTrailing).allowsHitTesting(false)
-                }
-                .shadow(color: Color(red: 0.36, green: 0.66, blue: 1).opacity(look.backlight ? 0.55 : 0), radius: 20 * u)
-                .accessibilityLabel("The dial pad’s screen")
-            HStack(spacing: 0) {
-                ForEach([Key.soft1, .soft2, .soft3, .soft4], id: \.self) { key in
-                    cap(key, height: 24, radius: 8) { Color.clear }.frame(width: 78 * u).frame(maxWidth: .infinity)
-                }
-            }.frame(width: width - 84 * u)
-        }
-        .padding(.top, 34 * u).padding(.bottom, 20 * u)
-        .frame(maxWidth: .infinity)
-        .background(LinearGradient(colors: [Color(white: 0.075), Color(white: 0.04)], startPoint: .top, endPoint: .bottom))
+        .frame(width: width).background(Color(Design.padCase)).clipShape(.rect(cornerRadius: 20 * u))
     }
 
     private var keypad: some View {
-        HStack(alignment: .top, spacing: 26 * u) {
+        HStack(alignment: .top, spacing: 0) {
             VStack(spacing: 10 * u) {
                 symbol(.volumeUp, "plus")
                 symbol(.volumeDown, "minus")
-                Color.clear.frame(height: 42 * u)
-                symbol(.mute, "mic.slash.fill", light: look.light.lightsMuteKey ? .first : .off)
-            }.frame(width: 78 * u)
-            Grid(horizontalSpacing: 10 * u, verticalSpacing: 10 * u) {
+                Color.clear.frame(width: 54 * u, height: 34 * u)
+                symbol(.mute, "mic.slash", light: look.light.lightsMuteKey ? .first : .off)
+            }
+            Spacer(minLength: 0)
+            Grid(horizontalSpacing: 8 * u, verticalSpacing: 10 * u) {
                 GridRow { digit(.one, ""); digit(.two, "ABC"); digit(.three, "DEF") }
                 GridRow { digit(.four, "GHI"); digit(.five, "JKL"); digit(.six, "MNO") }
                 GridRow { digit(.seven, "PQRS"); digit(.eight, "TUV"); digit(.nine, "WXYZ") }
                 GridRow { digit(.star, ""); digit(.zero, ""); digit(.hash, "") }
             }
+            Spacer(minLength: 0)
             VStack(spacing: 10 * u) {
                 symbol(.up, "chevron.up")
-                symbol(.ok, "circle.fill", size: 10)
+                symbol(.ok, "circle.fill", size: 6)
                 symbol(.down, "chevron.down")
-                symbol(.call, "phone.fill", light: look.light)
-            }.frame(width: 78 * u)
-        }
-    }
-
-    private func digit(_ key: Key, _ letters: String) -> some View {
-        cap(key) {
-            HStack(spacing: 5 * u) {
-                Text(key.rawValue).font(.system(size: 20 * u, weight: .medium, design: .rounded))
-                if !letters.isEmpty { Text(letters).font(.system(size: 9 * u, weight: .semibold)).opacity(0.6) }
+                symbol(.call, "phone", light: look.light)
             }
         }
     }
 
-    private func symbol(_ key: Key, _ name: String, size: CGFloat = 15, light: Light = .off) -> some View {
-        // Drawn as the notes describe it: red, green, blue
-        let glow = light == .off ? nil : Color(red: Double(light.bytes[0]) / 255, green: Double(light.bytes[1]) / 255, blue: Double(light.bytes[2]) / 255)
-        return cap(key) {
-            Image(systemName: name).font(.system(size: size * u, weight: .semibold))
-                .foregroundStyle(glow ?? .white.opacity(0.92)).shadow(color: glow ?? .clear, radius: 7)
+    private func digit(_ key: Key, _ letters: String) -> some View {
+        cap(key, width: 58) {
+            HStack(spacing: 4 * u) {
+                Text(key.rawValue).font(.system(size: 14 * u))
+                if !letters.isEmpty { Text(letters).font(.system(size: 8 * u)).opacity(0.75) }
+            }
         }
     }
 
-    private func cap<Label: View>(_ key: Key, height: CGFloat = 42, radius: CGFloat = 11, @ViewBuilder label: () -> Label) -> some View {
-        Button { model.pad.press(key) } label: { label().frame(maxWidth: .infinity).frame(height: height * u) }
-            .buttonStyle(Cap(radius: radius * u, unit: u, held: model.pad.held.contains(key)))
-            .accessibilityLabel(key.name)
+    private func symbol(_ key: Key, _ name: String, size: CGFloat = 12, light: Light = .off) -> some View {
+        // Drawn as the notes describe it: red, green, blue. This is what the light is, so it isn't one of our own colours.
+        let lamp = light == .off ? nil : Color(nsColor: NSColor(srgbRed: Double(light.bytes[0]) / 255, green: Double(light.bytes[1]) / 255, blue: Double(light.bytes[2]) / 255, alpha: 1))
+        return cap(key, width: 54) { Image(systemName: name).font(.system(size: size * u, weight: .regular)).foregroundStyle(lamp ?? Color(Design.padMark)) }
+    }
+
+    private func cap<Label: View>(_ key: Key, width: CGFloat, height: CGFloat = 34, radius: CGFloat = 6, @ViewBuilder label: () -> Label) -> some View {
+        Button { model.pad.press(key) } label: { label().frame(width: width * u, height: height * u) }
+            .buttonStyle(Cap(radius: radius * u, held: model.pad.held.contains(key))).accessibilityLabel(key.name).help(key.name)
     }
 }
 
 private struct Cap: ButtonStyle {
-    let radius: CGFloat, unit: CGFloat, held: Bool
+    let radius: CGFloat, held: Bool
     func makeBody(configuration: Configuration) -> some View {
-        let down = held || configuration.isPressed
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        configuration.label.foregroundStyle(.white.opacity(0.94))
-            .background(shape.fill(down ? AnyShapeStyle(Color.accentColor.gradient) : AnyShapeStyle(LinearGradient(colors: [Color(white: 0.245), Color(white: 0.155)], startPoint: .top, endPoint: .bottom))))
-            .overlay(shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.28), .white.opacity(0.02)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
-            .shadow(color: .black.opacity(down ? 0.2 : 0.55), radius: down ? 1 : 2.5 * unit, y: down ? 0 : 2.5 * unit)
-            .contentShape(shape)
-    }
-}
-
-/// The dial pad, with room round it
-struct Stage: View {
-    @Environment(AppModel.self) private var model
-    var body: some View {
-        GeometryReader { room in
-            DeviceView(width: min(540, room.size.width - 60, (room.size.height - 60) * 1.03))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .background(Look.page)
+        configuration.label.foregroundStyle(.tone(Design.padMark))
+            .background(Color(held || configuration.isPressed ? Design.blue : Design.padKey), in: .rect(cornerRadius: radius)).contentShape(.rect(cornerRadius: radius)).contentShape(.focusEffect, .rect(cornerRadius: radius))
     }
 }

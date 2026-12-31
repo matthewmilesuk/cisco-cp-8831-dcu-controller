@@ -9,8 +9,8 @@
   "pages": [{ "id": "all", "name": "Servers", "refresh": 5 }],
   "settings": [
     { "key": "servers", "label": "Servers", "kind": "lines", "hint": "Up to nine, one to a line: a name, then a web address, host:port or host. For example, Plex = plex.local:32400" },
-    { "key": "every", "label": "Check Every", "kind": "choice", "initial": "1 minute", "options": ["30 seconds", "1 minute", "5 minutes"] },
-    { "key": "tell", "label": "Tell Me When One Goes Down", "kind": "toggle", "initial": "true" }
+    { "key": "every", "label": "Check every", "kind": "choice", "initial": "1 minute", "options": ["30 seconds", "1 minute", "5 minutes"] },
+    { "key": "tell", "label": "Tell me when one goes down", "kind": "toggle", "initial": "true" }
   ],
   "uses": ["The servers you list, over the network"]
 }

@@ -62,8 +62,8 @@ public struct Bitmap: Equatable, Sendable {
 
     /// A picture of the screen, `scale` times life size
     public func image(lit: Bool, scale: Int = 1) -> CGImage {
-        func pixel(_ red: UInt32, _ green: UInt32, _ blue: UInt32) -> UInt32 { (red | green << 8 | blue << 16 | 255 << 24).littleEndian }
-        let paper = lit ? pixel(92, 168, 255) : pixel(142, 158, 120), ink = lit ? pixel(8, 22, 74) : pixel(52, 64, 46)
+        func pixel(_ tone: Design.Tone) -> UInt32 { (tone.light >> 16 | tone.light & 0xff00 | (tone.light & 255) << 16 | 255 << 24).littleEndian }
+        let paper = pixel(lit ? Design.padScreen : Design.padScreenOff), ink = pixel(lit ? Design.padInk : Design.padInkOff)
         let w = Self.width * scale
         // Straight into memory, as this is done for every screen that's showing, each time it changes
         let pixels = [UInt32](unsafeUninitializedCapacity: w * Self.height * scale) { out, count in

@@ -42,6 +42,7 @@ V01, V02 and V03 units are on their way. For each one:
 - [x] Confirm steps, as on Linux
 - [x] The Home Assistant plugin, tested with a pretend one so far
 - [ ] Home Assistant, for real
+- [x] Mac: one look for every screen, light and dark, with colours shared with the ESP32's website
 - [x] Calendar plugin: what's next, and how long until it starts. Tested with made-up events so far.
 
 ## Next: updates, on every version

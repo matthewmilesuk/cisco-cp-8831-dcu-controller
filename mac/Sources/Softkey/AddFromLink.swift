@@ -22,42 +22,43 @@ struct AddFromLink: View {
             Form {
                 if let found { about(found) } else {
                     Section {
+                        Text("Link").font(.label).foregroundStyle(.tone(Design.text3)).accessibilityHidden(true)
                         TextField("Link", text: $link, prompt: Text(verbatim: "https://")).labelsHidden().inputBox(focused: typing).focused($typing).onSubmit(look).disabled(looking != nil)
-                    } header: { Text("Add a Plugin from a Link") } footer: {
+                    } header: { Text("Add a plugin from a link") } footer: {
                         Text("Paste a link to a .zip file, or to a plugin’s folder on GitHub. You’ll see what it is before it’s added.")
                     }
-                    if let problem { Section { Text(problem).foregroundStyle(Look.badText) } }
+                    if let problem { Section { Note(text: problem, isBad: true) } }
                 }
-            }.formStyle(PanelForm())
+            }.formStyle(CardForm())
             HStack {
-                if looking != nil { ProgressView().controlSize(.small); Text("Looking…").foregroundStyle(Look.quiet) }
+                if looking != nil { ProgressView().controlSize(.small); Text("Looking…").foregroundStyle(.tone(Design.text3)) }
                 Spacer()
-                Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction).buttonStyle(Outlined())
+                Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction).buttonStyle(Plain())
                 if found != nil {
-                    Button("Add Plugin", action: add).keyboardShortcut(.defaultAction).buttonStyle(Filled())
+                    Button("Add the plugin", action: add).keyboardShortcut(.defaultAction).buttonStyle(Main())
                 } else {
-                    Button("Continue", action: look).keyboardShortcut(.defaultAction).buttonStyle(Filled()).disabled(link.isEmpty || looking != nil)
+                    Button("Find the plugin", action: look).keyboardShortcut(.defaultAction).buttonStyle(Main()).disabled(link.isEmpty || looking != nil)
                 }
-            }.padding(.horizontal, 14).padding(.vertical, 12).background(Look.bar).overlay(alignment: .top) { Hairline() }
+            }.padding(Design.gap3)
         }
-        .softkeyLook().background(Look.page)
-        .frame(width: 500, height: found == nil ? 230 : 560)
+        .softkeyLook().background(Color(Design.bg))
+        .frame(width: 500, height: found == nil ? 250 : 540)
         .onDisappear { looking?.cancel(); found?.discard() }
     }
 
     @ViewBuilder private func about(_ found: FoundPlugin) -> some View {
         Section {
-            HStack(spacing: 16) {
-                Face(symbol: found.manifest.symbol ?? "puzzlepiece.extension", size: 52)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(found.manifest.name).font(.system(size: 17, weight: .semibold))
+            HStack(spacing: Design.gap3) {
+                Face(symbol: found.manifest.symbol ?? "puzzlepiece.extension")
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(found.manifest.name).font(.title).foregroundStyle(.tone(Design.text1))
                     Text(found.manifest.summary)
-                    Text("Version \(found.manifest.version)" + (found.manifest.author.map { ", says it’s by \($0)" } ?? "")).foregroundStyle(Look.quiet)
+                    Text("Version \(found.manifest.version)" + (found.manifest.author.map { ", says it’s by \($0)" } ?? "")).foregroundStyle(.tone(Design.text3))
                 }
-            }.padding(.vertical, 6)
-            LabeledContent("Came From") { Text(found.source).textSelection(.enabled) }
-            if let keys = found.manifest.everywhereKeys { LabeledContent("Keys It Wants on Every Page", value: keys) }
-        } footer: { if let problem { Text(problem).foregroundStyle(Look.badText) } else { Text("It stays off until you turn it on.") } }
+            }
+            LabeledContent("Came from") { Text(found.source).textSelection(.enabled) }
+            if let keys = found.manifest.everywhereKeys { LabeledContent("Keys it wants on every page", value: keys) }
+        } footer: { if let problem { Text(problem).foregroundStyle(.tone(Design.badText)) } else { Text("It stays off until you turn it on.") } }
         PluginAccess(manifest: found.manifest)
     }
 

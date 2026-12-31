@@ -3,7 +3,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.png">
-  <img alt="The Softkey app’s Overview, with the dial pad in the middle, what is on its keys, and a graph of how busy the Mac is. The readings are made up for the picture." src="docs/images/overview.png">
+  <img alt="The Softkey app’s Overview, with facts about the Mac, the dial pad, what its keys open, and a graph of how busy the Mac is. The readings are made up for the picture." src="docs/images/overview.png">
 </picture>
 
 The Cisco 8831 conference phone has a separate dial pad on a cable: a crisp 396 x 162 backlit screen, 23 proper keys and a couple of lights. Inside, it's an ordinary USB device. Softkey gives it a new job on your desk or in your rack, showing the time, your servers or your music, with real keys to press.

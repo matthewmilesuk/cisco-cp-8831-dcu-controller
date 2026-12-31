@@ -60,6 +60,7 @@ final class Readings {
                         .init(text: "Plex", state: ago > 700 && ago < 860 ? .bad : .ok, ms: 40 + 30 * noise(8, ago)), .init(text: "Printer", state: .ok)], at: now.addingTimeInterval(-ago))
         }
     }
+    func pretendNothing() { isPretend = true; trail = Trail(); facts = Facts(name: "My Mac"); checks = Checks() }
     #endif
 }
 
@@ -73,10 +74,11 @@ enum Say {
         }
     }
     static func percent(_ value: Double) -> String { "\(Int((value * 100).rounded()))%" }
-    /// "12d 4h", "4h 18m" or "18m"
+    /// "12 days", "4 hours" or "18 minutes"
     static func since(_ date: Date, now: Date = Date()) -> String {
         let minutes = max(Int(now.timeIntervalSince(date) / 60), 0), hours = minutes / 60, days = hours / 24
-        return days > 0 ? "\(days)d \(hours % 24)h" : hours > 0 ? "\(hours)h \(minutes % 60)m" : "\(minutes)m"
+        func words(_ count: Int, _ one: String) -> String { "\(count) \(one)\(count == 1 ? "" : "s")" }
+        return days > 0 ? words(days, "day") : hours > 0 ? words(hours, "hour") : words(minutes, "minute")
     }
     static func milliseconds(_ ms: Double) -> String { ms < 1 ? "under 1 ms" : ms < 1000 ? "\(Int(ms.rounded())) ms" : String(format: "%.1f s", ms / 1000) }
 }
