@@ -24,4 +24,6 @@ get components/quickjs/src https://github.com/quickjs-ng/quickjs/archive/refs/ta
 get components/littlefs https://components-file.espressif.com/components/joltwallet/littlefs/1.23.4/joltwallet__littlefs-v1.23.4.zip 3b09a6915d6e4fb2618c3869516237a6f197fd8c0f0273906a6ff8752d0a69d0
 # Monocypher, for checking who signed an update. Public domain.
 get components/monocypher/src https://github.com/LoupVaillant/Monocypher/archive/refs/tags/4.0.2.tar.gz bc1ca30b1b2654e4e7daf2492c0d204200e55137f23fda6b7142fd7d523bd6b4
+# Nayuki's QR code generator, for the picture that a phone's camera reads. MIT licence.
+get components/qrcodegen/src https://github.com/nayuki/QR-Code-generator/archive/refs/tags/v1.8.0.tar.gz 2ec0a4d33d6f521c942eeaf473d42d5fe139abcfa57d2beffe10c5cf7d34ae60
 echo "Ready"

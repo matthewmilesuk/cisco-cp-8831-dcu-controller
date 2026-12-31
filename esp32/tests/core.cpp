@@ -11,6 +11,7 @@
 #include "platform.h"
 #include "plugin.h"
 #include "text.h"
+#include "typing.h"
 #include "updates.h"
 #include "web_address.h"
 #include "zones.h"
@@ -59,15 +60,17 @@ static void packets(const std::string &vectors) {
 
     KeyReader keys;
     uint8_t press[64] = {0x30, 0, 8, 0, 0x03, 0x99, 1};
-    CHECK(keys.read(press, 64, 1000) == "soft1");
-    CHECK(!keys.read(press, 64, 1040));
-    CHECK(keys.read(press, 64, 1100) == "soft1");
+    auto down = [&](int64_t now) { auto event = keys.read(press, 64, now); return event && event->down ? event->key : ""; };
+    CHECK(down(1000) == "soft1");
+    CHECK(down(1040).empty());
+    CHECK(down(1100) == "soft1");
     press[4] = 0x16;
-    CHECK(keys.read(press, 64, 1101) == "mute");
+    CHECK(down(1101) == "mute");
     press[4] = 0x17;
     CHECK(!keys.read(press, 64, 1200));
     press[4] = 1; press[6] = 0;
-    CHECK(!keys.read(press, 64, 1300));
+    auto up = keys.read(press, 64, 1300);
+    CHECK(up && up->key == "2" && !up->down);
     CHECK(!keys.read(press, 5, 1300));
 }
 
@@ -128,35 +131,61 @@ struct FakeRadio : Radio {
 
 static void network() {
     auto run = [](Network &n, int64_t from, int64_t to) { for (int64_t t = from; t <= to; t += 1000) n.tick(t); };
-    {   // Nothing saved and no cable: hotspot, a wrong password, then the right one
+    {   // Nothing saved and no cable: someone has to choose. A wrong password, then the right one.
         FakeRadio radio;
         std::string kept;
         Network n(radio, "Softkey-1", [&](auto &wifi) { kept = wifi.name; });
         n.start({}, 0);
         run(n, 0, 9000);
-        CHECK(radio.take() == "");
-        run(n, 10000, 11000);
-        CHECK(radio.take() == "open;scan;" && n.is_hotspot());
-        n.try_wifi({"Home", "wrong"}, 12000);
-        n.lost("bad", 13000);
-        CHECK(n.trial_problem() == "bad" && n.is_hotspot() && kept.empty());
-        n.try_wifi({"Home", "right"}, 20000);
-        n.joined("192.0.2.5", 22000);
-        CHECK(kept == "Home" && n.kind() == Network::Wireless && n.is_hotspot());
-        run(n, 23000, 53000);
-        CHECK(!n.is_hotspot());
+        CHECK(!n.needs_setting_up(9000) && n.needs_setting_up(10000));
+        run(n, 10000, 200000);
+        CHECK(radio.take() == "" && !n.is_hotspot());           // never by itself
+        n.try_wifi({"Home", "wrong"}, 201000);
+        n.lost("bad", 202000, "Home");
+        CHECK(n.trial_problem() == "bad" && kept.empty());
+        n.try_wifi({"Home", "right"}, 220000);
+        n.lost("old news", 220500, "Somewhere else");
+        CHECK(n.is_trying());
+        n.joined("192.0.2.5", 222000);
+        CHECK(kept == "Home" && n.kind() == Network::Wireless && n.successes() == 1);
         radio.take();
-        n.lost("gone", 60000);
-        run(n, 61000, 64000);
+        n.lost("gone", 260000);
+        run(n, 261000, 264000);
         CHECK(radio.take() == "join Home;");
-        run(n, 65000, 125000);
-        CHECK(n.is_hotspot() && n.wifi_name() == "Home");       // set-up is open, and nothing is forgotten
-        radio.take();
-        run(n, 126000, 300000);
+        run(n, 265000, 330000);
+        CHECK(n.needs_setting_up(330000) && n.wifi_name() == "Home" && radio.take().find("join Home;") != std::string::npos);
+        n.attend(331000);                                       // someone is choosing, so the radio is left alone
+        run(n, 332000, 440000);
+        CHECK(radio.take() == "");
+        run(n, 441000, 500000);
         CHECK(radio.take().find("join Home;") != std::string::npos);
-        n.joined("192.0.2.5", 301000);
-        run(n, 302000, 340000);
-        CHECK(!n.is_hotspot() && n.kind() == Network::Wireless);
+        n.joined("192.0.2.5", 501000);
+        CHECK(!n.needs_setting_up(600000));
+    }
+    {   // The hotspot, when asked for. It stays for a moment after working, so the phone can be told.
+        FakeRadio radio;
+        Network n(radio, "Softkey-1", [](auto &) {});
+        n.start({}, 0);
+        n.set_up(1000);
+        CHECK(radio.take() == "open;scan;" && n.is_hotspot());
+        n.try_wifi({"Home", "right"}, 5000);
+        n.joined("192.0.2.5", 6000);
+        n.end_set_up();
+        CHECK(n.is_hotspot());
+        run(n, 7000, 40000);
+        CHECK(!n.is_hotspot());
+        n.set_up(100000);
+        n.end_set_up();
+        CHECK(!n.is_hotspot());
+        n.set_up(200000);
+        run(n, 201000, 801000);
+        CHECK(!n.is_hotspot());
+    }
+    {   // Strongest first, one of each name, and any that can be used beats one that can't
+        FakeRadio radio;
+        Network n(radio, "Softkey-1", [](auto &) {});
+        n.scanned({{"b", -80, true, ""}, {"a", -50, true, "no"}, {"", -10, false, ""}, {"b", -40, true, ""}, {"a", -60, true, ""}});
+        CHECK(n.places().size() == 2 && n.places()[0].name == "b" && n.places()[0].strength() == 3 && n.places()[1].cannot.empty() && n.places()[1].signal == -50);
     }
     {   // Wired first, with Wi-Fi to fall back on. A trial that fails keeps what was there.
         FakeRadio radio;
@@ -175,11 +204,75 @@ static void network() {
         radio.take();
         n.wired("", 240000);
         CHECK(radio.take() == "join Home;");
-        n.set_up(241000);
-        CHECK(n.is_hotspot());
-        run(n, 242000, 850000);
-        CHECK(!n.is_hotspot() || n.kind() == Network::Offline);
     }
+}
+
+/// Types one character the way a person would, and returns how many presses it took, or 0
+static int type(Typing &typing, char wanted, int64_t &now) {
+    int presses = 0;
+    for (int mode = 0; mode < 3; mode++) {
+        for (char key : std::string("0123456789#")) {
+            auto letters = Typing::letters(key, typing.mode());
+            size_t at = letters.find(wanted);
+            if (at == letters.npos) continue;
+            now += 2000;            // so it isn't taken for the same letter again
+            for (size_t i = 0; i <= at; i++) { typing.press(std::string(1, key), now += 200); presses++; }
+            return presses;
+        }
+        typing.press("*", now += 200);
+        presses++;
+    }
+    return 0;
+}
+
+static void typing() {
+    std::string every;
+    for (char c = ' '; c <= '~'; c++) every += c;
+    CHECK(every.size() == 95);
+    int64_t now = 0;
+    for (int start = 0; start < 3; start++) {
+        Typing one(200);
+        for (int i = 0; i < start; i++) one.press("*", 0);
+        for (char c : every) CHECK(type(one, c, now) > 0);
+        CHECK(one.text() == every);
+    }
+    Typing t(8);
+    auto press = [&](const char *keys, int64_t gap = 100) { for (; *keys; keys++) t.press(std::string(1, *keys), now += gap); };
+    press("22");
+    CHECK(t.text() == "b" && t.is_choosing() && t.letters() == "abc2" && t.choosing() == 1);
+    press("22222");
+    CHECK(t.text() == "c");                     // round again: 2, a, b, c
+    t.tick(t.next() - 1);
+    CHECK(t.is_choosing());
+    now = t.next();
+    t.tick(now);
+    CHECK(!t.is_choosing());
+    press("2");
+    t.hold("2");
+    CHECK(t.text() == "c2" && !t.is_choosing());
+    press("3");
+    t.hold("2");                                // not the key that is being chosen from
+    CHECK(t.text() == "c2d" && t.is_choosing());
+    t.press("up", now);
+    CHECK(t.cursor() == 2 && !t.is_choosing());
+    press("*4*");
+    CHECK(t.text() == "c2Gd" && t.cursor() == 3 && t.mode() == Typing::Number);
+    press("44");
+    CHECK(t.text() == "c2G44d" && !t.is_choosing());
+    t.erase();
+    CHECK(t.text() == "c2G4d");
+    t.press("down", now); t.press("down", now);
+    CHECK(t.cursor() == 5);
+    press("12345");
+    CHECK(t.text() == "c2G4d123" && t.is_full());
+    while (t.cursor()) t.press("up", now);
+    t.erase();
+    CHECK(t.text().size() == 8);
+    press("*2");
+    t.press("down", now);
+    CHECK(t.text().size() == 8 && t.cursor() == 1);
+    press("#");
+    CHECK(t.text().size() == 8);
 }
 
 static void updates() {
@@ -191,6 +284,7 @@ static void updates() {
 
 int main(int, char **values) {
     updates();
+    typing();
     packets(values[1]);
     json();
     addresses();

@@ -1,9 +1,9 @@
 // The same program on an ordinary computer, with a pretend dial pad, network and Wi-Fi. For the tests, and for trying the website.
 //
-//     build/softkey-host PORT FOLDER [--offline]
+//     build-host/softkey-host PORT FOLDER [--offline]
 //
-// It takes lines on standard input: "key 5" presses a key on the pretend dial pad, "unplug" and "plug" move its cable,
-// "wired" and "unwired" move the network's, and "screen" prints what the pretend dial pad is showing, in hex.
+// It takes lines on standard input: "key 5" presses a key on the pretend dial pad and "hold 5" keeps it down, "unplug" and "plug" move its cable,
+// "wired" and "unwired" move the network's, and "tried" says the last Wi-Fi password it was given, and "screen" prints what the pretend dial pad is showing, in hex.
 // Web pages come over plain http only. It isn't meant for real use.
 #include <arpa/inet.h>
 #include <malloc.h>
@@ -25,6 +25,7 @@
 
 #include "built_in.h"
 #include "platform.h"
+#include "pretend_wifi.h"
 #include "text.h"
 #include "web_address.h"
 
@@ -110,21 +111,23 @@ HttpReply fetch(const HttpRequest &request, size_t longest) {
 struct Pretend : Machine {
     App *app = nullptr;
     bool offline;
+    std::string tried;          // the last password, which is only ever a pretend one
     explicit Pretend(bool offline) : offline(offline) {}
     bool has_wired() override { return !offline; }
     void later(int ms, std::function<void()> work) { std::thread([=, this] { usleep(ms * 1000); app->post(work); }).detach(); }
     void join(const std::string &name, const std::string &password) override {
         log("wifi: join " + name);
+        tried = password;
         later(700, [=, this] {
             auto now = platform::now_ms();
-            if (name == "Home" && password == "correct horse") app->network().joined("192.0.2.77", now);
-            else app->network().lost(name == "Home" ? "That password didn't work." : "It couldn't be found.", now);
+            auto why = pretend::why_not(name, password);
+            if (why.empty()) app->network().joined("192.0.2.77", now); else app->network().lost(why, now, name);
         });
     }
     void leave() override { log("wifi: leave"); }
     void open_hotspot(const std::string &name, const std::string &password) override { log("wifi: hotspot " + name + " " + password); }
     void close_hotspot() override { log("wifi: hotspot closed"); }
-    void scan() override { later(500, [this] { app->network().scanned({{"Home", 3, true}, {"Neighbour <b>5G</b>", 1, true}, {"Café", 2, false}}); }); }
+    void scan() override { later(500, [this] { app->network().scanned(pretend::places()); }); }
     void install(std::string firmware, std::function<void(std::string)> done) override { log("installed " + hex(platform::sha256(firmware))); done(""); }
     void restart() override { log("restart"); }
     Json about() override { return Json::object({{"board", "This computer"}, {"freeMemory", 7.1e6}, {"totalMemory", 8.3e6}, {"seconds", 93784}}); }
@@ -145,7 +148,7 @@ static void serve(int s, Web &web, bool offline) {
     request.path = first[1].substr(0, mark);
     request.query = mark == std::string::npos ? "" : first[1].substr(mark + 1);
     request.from = "127.0.0.1";
-    request.over_hotspot = offline;
+    request.over_hotspot = offline;       // which is how a page asked for over the hotspot looks
     request.header = [&](const char *name) -> std::string {
         for (auto &line : lines) if (size_t colon = line.find(':'); colon != line.npos && lower(line.substr(0, colon)) == name) return trim(line.substr(colon + 1));
         return "";
@@ -193,11 +196,13 @@ int main(int count, char **values) {
         KeyReader keys;
         std::string line;
         while (std::getline(std::cin, line)) {
-            if (starts_with(line, "key ")) {
-                uint8_t packet[64] = {0x30, 0, 8, 0, uint8_t(key_code(line.substr(4))), 0, 1};
-                if (auto key = keys.read(packet, 64, platform::now_ms())) app.key_pressed(*key);
+            if (starts_with(line, "key ") || starts_with(line, "hold ")) {
+                bool hold = line[0] == 'h';
+                uint8_t packet[64] = {0x30, 0, 8, 0, uint8_t(key_code(line.substr(hold ? 5 : 4))), 0, 1};
+                if (auto key = keys.read(packet, 64, platform::now_ms())) app.key_pressed(key->key);
+                usleep(hold ? 900000 : 1000);
                 packet[6] = 0;
-                if (keys.read(packet, 64, platform::now_ms())) abort();
+                if (auto key = keys.read(packet, 64, platform::now_ms()); key && !key->down) app.key_released(key->key); else abort();
             } else if (line == "screen") {
                 usleep(150000);
                 std::lock_guard hold(lock);
@@ -208,6 +213,8 @@ int main(int count, char **values) {
                 pad = {};
                 screen.forget();
                 app.pad_changed(plugged, plugged ? "Pretend dial pad" : "Unplugged");
+            } else if (line == "tried") {
+                app.call([&] { machine.log("tried " + machine.tried); });
             } else if (line == "wired" || line == "unwired") {
                 app.post([&, on = line == "wired"] { app.network().wired(on ? "192.0.2.10" : "", platform::now_ms()); });
             }

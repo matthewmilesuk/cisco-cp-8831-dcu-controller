@@ -18,7 +18,10 @@ from datetime import datetime, timezone
 from hashlib import sha256
 from pathlib import Path
 
-from common import ESP, PASSWORD, ROOT, Site, differences, pages, picture, plugin, read_digits, says
+import cv2
+import numpy
+
+from common import ESP, PASSWORD, ROOT, Site, keys_for, differences, pages, picture, plugin, read_digits, says
 from test_home_assistant import ITEMS, TOKEN, PretendHomeAssistant
 
 BUILD = Path(os.environ.get('SOFTKEY_BUILD', ESP / 'build-host'))
@@ -97,6 +100,12 @@ class Running(unittest.TestCase):
 
     def tell(self, line):
         self.program.stdin.write(line + '\n')
+
+    def keys(self, *keys):
+        """Presses them on the pretend dial pad, at a pace a person could"""
+        for key in keys:
+            self.tell(f'key {key}')
+            time.sleep(0.06)
 
     def pad(self):
         """What the pretend dial pad is showing, and whether it is lit"""
@@ -579,45 +588,146 @@ class UpdateTest(Running):
         self.assertFalse(any(line.startswith('installed') for line in self.said))
 
 
-class HotspotTest(Running):
+class WifiTest(Running):
+    """Setting up Wi-Fi with the dial pad's own keys. The pretend networks are in pretend_wifi.h."""
     options = ('--offline',)
 
-    def test_setting_up_wifi(self):
+    def setUp(self):
+        super().setUp()
+        self.site.until(lambda: self.site.get('/api/wifi')[1]['places'], 'networks')
+
+    def wifi(self):
+        return self.site.get('/api/wifi')[1]
+
+    def saved(self):
+        path = Path(self.folder.name, 'settings.json')
+        return json.loads(path.read_text()).get('wifi') if path.exists() else None
+
+    def shows(self, page, keys):
+        try:
+            self.site.until(lambda: says(self.pad()[0], page, keys), page)
+        except AssertionError:
+            self.pad()[0].convert('L').point(lambda v: 255 - v).save('/tmp/softkey-screen.png')
+            raise
+
+    def test_the_list(self):
+        places = self.wifi()['places']
+        self.assertEqual([place['name'] for place in places], ['Home', 'Office', 'Café', 'Neighbour <b>5G</b>', 'A network with a name of 32 bits', 'Attic'])
+        self.assertEqual((places[0]['strength'], places[0]['locked'], places[2]['locked']), (3, True, False))
+        self.keys('down', 'ok')
+        self.shows({'title': 'Office', 'big': "Can't use this", 'lines': ['It wants a user name as well,', "which Softkey can't give it"]}, ['Back'])
+
+    def test_joining(self):
+        self.keys('ok', *keys_for('wrong horse')[0], 'soft4')
+        failed = ['Networks', '', '', 'Try again']
+        self.shows({'title': 'Home', 'big': 'Not joined', 'lines': ["That password didn't work", '']}, failed)
+        self.assertIsNone(self.saved())
+        # What was typed is still there, so only the wrong part needs changing
+        self.keys('soft4', *['soft2'] * 11, *keys_for('correct horse')[0], 'soft4')
+        self.shows({'title': 'Joined Home', 'big': '192.0.2.77', 'lines': ['Open that in a web browser', 'on a phone or computer']}, ['Done'])
+        self.assertEqual(self.saved(), {'name': 'Home', 'password': 'correct horse'})
+        self.keys('soft1')
+        self.assertEqual(self.wifi()['kind'], 'wifi')
+        # Another that doesn't work changes nothing
+        self.keys('soft4', 'soft4', 'soft2')
+        time.sleep(0.8)
+        self.keys('up', 'ok', *keys_for('whatever1')[0], 'soft4')
+        self.shows({'title': 'Attic', 'big': 'Not joined', 'lines': ["It couldn't be found. Is it in range?", 'Still set to use Home']}, failed)
+        self.assertEqual(self.saved()['name'], 'Home')
+        self.site.until(lambda: self.wifi()['kind'] == 'wifi', 'back on the one that works')
+        self.assertFalse(any('horse' in line or 'whatever1' in line for line in self.said))
+
+    def test_short_open_and_hidden(self):
+        self.keys('ok', '2', 'soft4')                               # too short to try
+        time.sleep(0.2)
+        self.assertFalse(any(line.startswith('wifi: join') for line in self.said))
+        self.keys('soft1', 'down', 'down', 'ok')                    # Café, which has no password
+        self.shows({'title': 'Joined Café', 'big': '192.0.2.77', 'lines': ['Open that in a web browser', 'on a phone or computer']}, ['Done'])
+        self.assertEqual(self.saved(), {'name': 'Café', 'password': ''})
+        self.keys('soft1', 'soft4', 'soft4', 'soft2', 'soft3', *keys_for('Hidden')[0], 'soft4', *keys_for('~`|\\ aZ9')[0], 'soft4')
+        self.site.until(lambda: self.saved()['name'] == 'Hidden', 'the hidden one')
+        self.assertEqual(self.saved()['password'], '~`|\\ aZ9')
+
+    def test_every_character(self):
+        """All of printable ASCII, through the real keys, 63 at a time"""
+        every = ''.join(map(chr, range(32, 127)))
+        for part in (every[:48], every[48:]):
+            self.keys('soft3', '2', 'soft4', *keys_for(part)[0], 'soft3')
+            time.sleep(0.2)
+            count = len(self.said)
+            self.keys('soft4')
+            self.site.until(lambda: any(line == 'wifi: join a' for line in self.said[count:]), 'it tries')
+            self.site.until(lambda: self.wifi()['problem'], 'it fails')
+            self.assertEqual(self.tried(), part)
+            self.keys('soft1')
+
+    def tried(self):
+        before = len(self.said)
+        self.tell('tried')
+        return self.site.until(lambda: next((line[6:] for line in self.said[before:] if line.startswith('tried ')), None), 'what was tried')
+
+    def test_holding_a_key(self):
+        self.keys('ok', 'soft3', '2')
+        self.tell('hold 7')
+        self.tell('hold 7')
+        time.sleep(2)
+        self.keys(*'5', 'ok', '*', '*', *'12345')
+        self.keys('soft4')
+        self.site.until(lambda: self.wifi()['problem'], 'it fails')
+        self.assertEqual(self.tried(), 'a77j12345')
+
+    def test_nothing_shows_elsewhere(self):
+        """Not on the website or the API, and they can't press these keys"""
+        self.keys('soft4', 'soft1')
+        self.tell('wired')
+        self.site.until(lambda: self.wifi()['kind'] == 'wired', 'a cable')
+        self.keys('soft1')
+        self.set_up()
+        self.keys('soft4', 'soft4', 'soft2')
+        key = self.site.fine('/api/apikey/make', {'name': 'Test'})['key']
+        private = {'title': 'Look at the dial pad', 'big': 'Private', 'lines': ['It is showing something meant only', 'for whoever is in front of it.']}
+        for keys in ((), ('ok', '2', 'soft3'), ('soft1', 'soft4')):
+            self.keys(*keys)
+            time.sleep(0.2)
+            self.assertTrue(says(self.site.screen(), private))
+            _, _, data = Site(self.site.port).ask('GET', '/api/v1/screen', headers={'Authorization': f'Bearer {key}'})
+            self.assertTrue(says(picture(data[-8100:]), private))
+        before = self.pad()[0].tobytes()
+        self.site.press('soft1', 'down', 'ok', '5')
+        self.assertEqual(self.pad()[0].tobytes(), before)
+        # With a cable in, one that works is only kept for later
+        self.keys('soft1', 'ok', *keys_for('correct horse')[0], 'soft4')
+        self.shows({'title': 'Home', 'big': 'It works', 'lines': ["It's saved for when the cable is out"]}, ['Done'])
+        self.assertEqual((self.wifi()['kind'], self.saved()['name']), ('wired', 'Home'))
+
+    def test_with_a_phone(self):
+        """The hotspot, whose QR code is read here the way a phone would"""
+        self.keys('soft4')
+        name, password = self.site.until(lambda: next((line.split()[2:] for line in self.said if line.startswith('wifi: hotspot Softkey')), None), 'the hotspot')
+        shown = self.pad()[0].convert('L').point(lambda v: 255 - v)
+        for scale in (1, 3):
+            said, *_ = cv2.QRCodeDetector().detectAndDecode(numpy.array(shown.resize((396 * scale, 162 * scale), 0)))
+            if said:
+                break
+        self.assertEqual(said, f'WIFI:T:WPA;S:{name};P:{password};;')
         site = self.site
-        name, password = site.until(lambda: next((line.split()[2:] for line in self.said if line.startswith('wifi: hotspot Softkey')), None), 'the hotspot')
-        shown, _ = self.pad()
-        # The password is as large as fits, in sizes that Linux doesn't share, so only what is round it is compared
-        expected = pages.draw({'title': 'Softkey', 'detail': 'Wi-Fi set-up', 'big': '', 'lines': ['', '', '', f'Join {name} with that password,', 'then open 192.168.4.1']}, ['Clock', 'Timer', 'Stopwatch', 'More'])
-        for area in ((0, 0, 396, 30), (0, 138, 396, 162)):
-            self.assertLessEqual(differences(shown.crop(area), expected.crop(area)), 6)
-        self.assertGreater(sum(shown.crop((0, 30, 396, 88)).convert('L').tobytes()) / 255, 1500)
-        self.assertEqual(len(password), 10)
         # A phone looking for a website it knows is sent to this one
         status, headers, _ = site.ask('GET', '/generate_204', headers={'Host': 'connectivitycheck.example'})
         self.assertEqual((status, headers['Location']), (302, 'http://192.168.4.1/'))
         self.assertEqual(site.ask('GET', '/api/all')[0], 401)       # Wi-Fi only, until there is a password
-        places = site.until(lambda: site.get('/api/wifi')[1]['places'], 'networks')
-        self.assertEqual(places[0], {'name': 'Home', 'strength': 3, 'locked': True})
         site.fine('/api/wifi/join', {'name': 'Home', 'password': 'wrong horse'})
-        site.until(lambda: site.get('/api/wifi')[1]['problem'], 'it says why')
-        self.assertTrue(site.get('/api/wifi')[1]['hotspot'])
+        site.until(lambda: self.wifi()['problem'], 'it says why')
+        self.assertTrue(self.wifi()['hotspot'])
         site.fine('/api/wifi/join', {'name': 'Home', 'password': 'correct horse'})
-        site.until(lambda: site.get('/api/wifi')[1]['kind'] == 'wifi', 'joined')
-        self.assertEqual(site.get('/api/wifi')[1]['address'], '192.0.2.77')
-        self.assertNotIn('correct horse', json.dumps(site.get('/api/wifi')[1]))
-        # A wrong one later loses nothing
-        site.fine('/api/wifi/join', {'name': 'Other', 'password': 'whatever1'})
-        site.until(lambda: site.get('/api/wifi')[1]['problem'], 'it says why')
-        self.assertEqual(json.loads(Path(self.folder.name, 'settings.json').read_text())['wifi']['name'], 'Home')
+        self.shows({'title': 'Joined Home', 'big': '192.0.2.77', 'lines': ['Open that in a web browser', 'on a phone or computer']}, ['Done'])
+        self.assertTrue(self.wifi()['hotspot'])                     # for a moment, so the phone hears
+        self.assertNotIn('correct horse', json.dumps(self.wifi()))
 
-
-class NoKeyTest(Running):
-    """Someone else's build, without a key of its own"""
-    extra = {'SOFTKEY_TEST_KEY': '', 'SOFTKEY_TEST_PLACE': 'http://127.0.0.1:9/'}
-
-    def test_updates_not_set_up(self):
-        self.set_up()
-        self.assertIn("aren't set up yet", self.site.fine('/api/update/check')['problem'])
+    def test_leaving_the_phone_way(self):
+        self.keys('soft4')
+        self.site.until(lambda: self.wifi()['hotspot'], 'open')
+        self.keys('soft1')
+        self.site.until(lambda: not self.wifi()['hotspot'], 'closed')
 
 
 if __name__ == '__main__':

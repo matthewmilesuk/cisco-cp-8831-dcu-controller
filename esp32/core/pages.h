@@ -29,4 +29,22 @@ std::string line_of(const Json &value);
 /// `page` is the content of a page, as in plugins/README.md
 void draw(Bitmap &out, const Json &page, const std::vector<std::string> &soft_keys = {}, const std::string &note = "");
 
+// Pages that only Softkey itself has
+
+struct ListRow { std::string name, tag; int strength; bool locked; };
+void draw_list(Bitmap &out, const std::string &title, const std::string &detail, const std::vector<ListRow> &rows, int chosen, const std::string &empty, const std::vector<std::string> &soft_keys);
+
+struct TypingView {
+    std::string title, mode, text, letters, guide, hint;    // letters are what the present key gives, or else the guide is shown
+    std::vector<bool> hidden;                               // for each letter of the text
+    size_t cursor = 0;
+    bool choosing = false;                                  // the letter before the cursor may still change
+    int letter = 0;
+    std::vector<std::string> keys;
+};
+void draw_typing(Bitmap &out, const TypingView &view);
+
+/// A QR code on the right, with words beside it
+void draw_code(Bitmap &out, const std::string &code, const std::string &title, const std::vector<std::string> &lines, const std::string &big, const std::string &last, const std::vector<std::string> &soft_keys);
+
 }  // namespace softkey

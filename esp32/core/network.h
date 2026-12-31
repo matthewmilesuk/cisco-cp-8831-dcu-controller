@@ -1,4 +1,4 @@
-// Decides how to be on the network: wired first, then the saved Wi-Fi, then a hotspot for setting it up
+// Decides how to be on the network: wired first, then the saved Wi-Fi. The hotspot only opens when someone asks for it.
 #pragma once
 #include <functional>
 #include <string>
@@ -6,7 +6,13 @@
 
 namespace softkey {
 
-struct WifiPlace { std::string name; int strength; bool locked; };      // strength from 0 to 3
+struct WifiPlace {
+    std::string name;
+    int signal = 0;                         // dBm, so nearer 0 is stronger
+    bool locked = false;
+    std::string cannot;                     // why it can't be used, on one or two lines, or empty
+    int strength() const { return signal > -60 ? 3 : signal > -70 ? 2 : signal > -80 ? 1 : 0; }
+};
 
 /// The parts that do as they are told. What happened comes back through Network's own functions.
 class Radio {
@@ -35,15 +41,18 @@ public:
     // What happened
     void wired(const std::string &address, int64_t now);        // empty when unplugged
     void joined(const std::string &address, int64_t now);
-    void lost(const std::string &why, int64_t now);             // left, or could not join
-    void scanned(std::vector<WifiPlace> places) { places_ = std::move(places); scanning_ = false; }
+    void lost(const std::string &why, int64_t now, const std::string &name = "");      // left, or could not join. With the name, old news is ignored.
+    void scanned(std::vector<WifiPlace> places);                // any order, and a name can be there twice
     void guests(int count) { guests_ = count; }                 // on the hotspot
 
     // What the person asked for
     void look(int64_t now);
     void try_wifi(const Wifi &wifi, int64_t now);               // only kept if it works
     void forget(int64_t now);
+    void give_up(int64_t now) { if (is_trying()) end_trial("", now); }
     void set_up(int64_t now);                                   // open the hotspot now
+    void end_set_up();                                          // close it, unless it has just done its job and is about to
+    void attend(int64_t now) { attended_until_ = now + 120000; }    // someone is choosing, so don't take the radio away to try again
     void rest();                                                // radio off and stay off, for leaving a test board alone
 
     Kind kind() const { return !wired_.empty() ? Wired : !wireless_.empty() ? Wireless : Offline; }
@@ -51,6 +60,10 @@ public:
     const std::string &wifi_name() const { return saved_.name; }
     bool is_trying() const { return !trial_.name.empty(); }
     const std::string &trial_problem() const { return problem_; }
+    int successes() const { return successes_; }        // how many times a new network has worked
+    /// Someone should choose a network: there is no other way on, and waiting hasn't helped
+    bool needs_setting_up(int64_t now) const;
+    int guests() const { return guests_; }
     bool is_hotspot() const { return hotspot_; }
     const std::string &hotspot_name() const { return hotspot_name_; }
     const std::string &hotspot_password() const { return hotspot_password_; }
@@ -59,18 +72,17 @@ public:
 
 private:
     void join(const Wifi &wifi, int64_t now);
-    void open(int64_t now);
     void close();
     void end_trial(const std::string &problem, int64_t now);
 
     Radio &radio_;
-    std::string hotspot_name_, hotspot_password_, wired_, wireless_, problem_;
+    std::string hotspot_name_, hotspot_password_, wired_, wireless_, problem_, joining_name_;
     std::function<void(const Wifi &)> save_;
     Wifi saved_, trial_;
     std::vector<WifiPlace> places_;
-    bool hotspot_ = false, scanning_ = false, joining_ = false, asked_ = false, resting_ = false;
-    int guests_ = 0;
-    int64_t offline_since_ = 0, joining_since_ = 0, close_at_ = 0, scan_since_ = 0;
+    bool hotspot_ = false, scanning_ = false, joining_ = false, resting_ = false;
+    int guests_ = 0, successes_ = 0;
+    int64_t offline_since_ = 0, joining_since_ = 0, close_at_ = 0, scan_since_ = 0, attended_until_ = 0, trial_worked_at_ = -1;
 };
 
 }  // namespace softkey

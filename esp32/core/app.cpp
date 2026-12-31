@@ -84,7 +84,8 @@ void App::run() {
     while (!stopping_) {
         {
             std::unique_lock lock(lock_);
-            wake_.wait_for(lock, std::chrono::milliseconds(std::max<int64_t>(next_tick - platform::now_ms(), 0)), [&] { return !events_.empty(); });
+            int64_t until = std::min(next_tick, wifi_ ? wifi_->next() : INT64_MAX);
+            wake_.wait_for(lock, std::chrono::milliseconds(std::max<int64_t>(until - platform::now_ms(), 0)), [&] { return !events_.empty(); });
             // Take everything that is waiting before drawing once
             while (!events_.empty()) {
                 auto work = std::move(events_.front());
@@ -100,6 +101,8 @@ void App::run() {
             // Just after the second changes, so a clock doesn't lag behind
             next_tick = std::max(next_tick + SECOND, now + SECOND / 2);
         }
+        if (wifi_) wifi_->tick(platform::now_ms());
+        if (wifi_ && wifi_->is_finished()) { wifi_.reset(); go({}); }
         show();
     }
     for (auto &plugin : plugins_) halt(*plugin);
@@ -128,6 +131,12 @@ void App::tick() {
     if (on_tick) on_tick();
     network_.tick(now);
     updater_.tick(now);
+    // Once each time there is no way on, and only if nobody is doing something else
+    if (network_.kind() != Network::Offline) offered_wifi_ = false;
+    else if (!wifi_ && !offered_wifi_ && route_.kind == Route::Home && code_.empty() && network_.needs_setting_up(now)) {
+        offered_wifi_ = true;
+        wifi_ = std::make_unique<WifiSetup>(network_, true, now);
+    }
     check_question();
     if (code_until_ && now >= code_until_) show_code("");
     std::erase_if(api_alerts_, [&](auto &one) { return one.second.second && now >= one.second.second; });
@@ -412,6 +421,10 @@ void App::press(const std::string &key, bool far) {
     if (key_code(key) < 0) return;
     bool was_dim = is_dim_;
     wake();
+    if (wifi_ && code_.empty()) {       // none of these go to a plugin, or can come from anywhere else
+        if (!far && !was_dim) wifi_->press(key, platform::now_ms());
+        return;
+    }
     for (auto &plugin : plugins_) {
         if (!has_everywhere(*plugin, key)) continue;
         answering_ = plugin->manifest.id;
@@ -443,7 +456,7 @@ void App::press(const std::string &key, bool far) {
         auto always = [] { return true; };
         if (key == "soft1") return go({Route::More, "", ""});
         if (far) return;
-        if (key == "soft2" && machine_.has_wifi()) ask("Set up Wi-Fi again?", true, always, [this] { network_.set_up(platform::now_ms()); go({}); });
+        if (key == "soft2" && machine_.has_wifi()) wifi_ = std::make_unique<WifiSetup>(network_, false, platform::now_ms());
         if (key == "soft3") ask("Forget the website's password?", true, always, [this] { if (forget_password) forget_password(); });
         return;
     }
@@ -551,19 +564,15 @@ void App::draw_home(Bitmap &out, const std::string &answer) {
     std::string note = all.empty() ? "" : all.size() == 1 ? all[0] : all[0] + " +" + std::to_string(all.size() - 1);
     if (!answer.empty()) note = answer;
     std::string big, first, second, detail = clock_text();
-    if (network_.is_hotspot() && network_.kind() == Network::Offline) {
-        big = network_.hotspot_password();
-        detail = "Wi-Fi set-up";
-        first = "Join " + network_.hotspot_name() + " with that password,";
-        second = std::string("then open ") + Network::HOTSPOT_ADDRESS;
-    } else if (network_.kind() == Network::Offline) {
+    if (network_.kind() == Network::Offline) {
         big = "No network";
-        first = network_.wifi_name().empty() ? "Waiting for a network cable" : "Joining " + network_.wifi_name();
+        bool stuck = network_.needs_setting_up(platform::now_ms());
+        first = network_.wifi_name().empty() ? "Waiting for a network cable" : (stuck ? "Still trying " : "Joining ") + network_.wifi_name();
+        if (stuck) second = "To choose Wi-Fi: More, About, Wi-Fi";
     } else {
         big = network_.address();
         first = network_.kind() == Network::Wired ? "Wired" : "Wi-Fi: " + network_.wifi_name();
-        if (network_.is_hotspot()) first = network_.hotspot_name() + "  " + network_.hotspot_password();
-        else if (config_["password"].is(Json::Null)) first = "Open that in a web browser to set up";
+        if (config_["password"].is(Json::Null)) first = "Open that in a web browser to set up";
         else if (note.empty() && detail.empty()) first += ". Waiting for the time";
     }
     auto content = Json::object({{"title", name()}, {"detail", detail}, {"big", big}, {"lines", Json::list({first, second})}});
@@ -578,6 +587,7 @@ void App::draw_now(Bitmap &out) {
         auto spaced = code_.substr(0, 3) + " " + code_.substr(3);
         return draw(out, Json::object({{"title", "Setting a password"}, {"big", spaced}, {"lines", Json::list({"Type this on the web page.", "If you didn't ask for it, press any key."})}}), {"Cancel"});
     }
+    if (wifi_) return wifi_->draw(out, now);
     if (question_) {
         auto &q = *question_;
         if (!q.why_not.empty()) return draw(out, Json::object({{"title", q.text}, {"big", "Not done"}, {"lines", Json::list({q.why_not})}}), {"Back"});
@@ -613,7 +623,7 @@ void App::draw_now(Bitmap &out) {
 
 /// Codes and passwords that show someone is in front of the dial pad are no use if they can be read from elsewhere
 bool App::is_secret() const {
-    return !code_.empty() || (question_ && question_->near_only) || (network_.is_hotspot() && route_.kind == Route::Home);
+    return !code_.empty() || (question_ && question_->near_only) || wifi_;
 }
 
 void App::show() {
@@ -621,9 +631,10 @@ void App::show() {
     draw_now(next.bitmap);
     next.lit = !is_dim_;
     next.secret = is_secret();
+    next.typing = wifi_ && wifi_->shows_typing();
     next.contrast = std::clamp(int(config_["contrast"].number(15)), 1, 30);
     std::lock_guard lock(frame_lock_);
-    if (frame_.number && next.bitmap == frame_.bitmap && next.lit == frame_.lit && next.secret == frame_.secret && next.contrast == frame_.contrast) return;
+    if (frame_.number && next.bitmap == frame_.bitmap && next.lit == frame_.lit && next.secret == frame_.secret && next.typing == frame_.typing && next.contrast == frame_.contrast) return;
     next.number = frame_.number + 1;
     frame_ = next;
     drawn_.notify_all();

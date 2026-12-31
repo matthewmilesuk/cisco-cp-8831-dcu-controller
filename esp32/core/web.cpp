@@ -615,7 +615,7 @@ WebReply Web::wifi(const std::string &what, const Json &body) {
             why = "There is nothing here.";
         }
         auto places = Json::list();
-        for (auto &place : network.places()) places.add(Json::object({{"name", place.name}, {"strength", place.strength}, {"locked", place.locked}}));
+        for (auto &place : network.places()) places.add(Json::object({{"name", place.name}, {"strength", place.strength()}, {"locked", place.locked}, {"cannot", place.cannot}}));
         auto kind = network.kind();
         out = Json::object({{"hasWifi", app_.machine().has_wifi()}, {"hasWired", app_.machine().has_wired()}, {"kind", kind == Network::Wired ? "wired" : kind == Network::Wireless ? "wifi" : "none"},
                             {"address", network.address()}, {"wifi", network.wifi_name()}, {"trying", network.is_trying()}, {"problem", network.trial_problem()},

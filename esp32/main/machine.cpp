@@ -19,6 +19,9 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "platform.h"
+#if CONFIG_SOFTKEY_PRETEND_WIFI
+#include "../tests/pretend_wifi.h"
+#endif
 #include "text.h"
 #include "update.h"
 
@@ -67,17 +70,19 @@ void Board::on_event(esp_event_base_t base, int32_t id, void *data) {
 #if CONFIG_SOFTKEY_WIFI
     if (base != WIFI_EVENT) return;
     if (id == WIFI_EVENT_STA_DISCONNECTED) {
-        int reason = static_cast<wifi_event_sta_disconnected_t *>(data)->reason;
+        auto &left = *static_cast<wifi_event_sta_disconnected_t *>(data);
+        int reason = left.reason;
+        std::string name(reinterpret_cast<char *>(left.ssid), left.ssid_len);
         if (reason == WIFI_REASON_ASSOC_LEAVE) return;      // it was asked to
         std::string why;
         switch (reason) {
         case WIFI_REASON_NO_AP_FOUND: why = "It couldn't be found. Is it in range?"; break;
         case WIFI_REASON_AUTH_EXPIRE: case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT: case WIFI_REASON_AUTH_FAIL:
-        case WIFI_REASON_HANDSHAKE_TIMEOUT: case WIFI_REASON_MIC_FAILURE: why = "That password didn't work."; break;
+        case WIFI_REASON_HANDSHAKE_TIMEOUT: case WIFI_REASON_MIC_FAILURE: why = "That password didn't work"; break;
         case WIFI_REASON_NO_AP_FOUND_W_COMPATIBLE_SECURITY: case WIFI_REASON_NO_AP_FOUND_IN_AUTHMODE_THRESHOLD: why = "Its security is too old, or it needs a password."; break;
         default: why = "It wouldn't let Softkey join (reason " + std::to_string(reason) + ").";
         }
-        tell([why](Network &network, int64_t now) { network.lost(why, now); });
+        tell([why, name](Network &network, int64_t now) { network.lost(why, now, name); });
     } else if (id == WIFI_EVENT_AP_STACONNECTED || id == WIFI_EVENT_AP_STADISCONNECTED) {
         tell([](Network &network, int64_t) {
             wifi_sta_list_t list{};
@@ -91,10 +96,17 @@ void Board::on_event(esp_event_base_t base, int32_t id, void *data) {
         count = found.size();
         esp_wifi_scan_get_ap_records(&count, found.data());
         std::vector<WifiPlace> places;
-        for (int i = 0; i < count; i++) {       // strongest first
-            auto name = clean_utf8(reinterpret_cast<const char *>(found[i].ssid));
-            if (name.empty() || std::any_of(places.begin(), places.end(), [&](auto &place) { return place.name == name; })) continue;
-            places.push_back({name, found[i].rssi > -60 ? 3 : found[i].rssi > -70 ? 2 : found[i].rssi > -80 ? 1 : 0, found[i].authmode != WIFI_AUTH_OPEN});
+        for (int i = 0; i < count; i++) {
+            std::string raw = reinterpret_cast<const char *>(found[i].ssid), name = clean_utf8(raw), cannot;
+            switch (found[i].authmode) {
+            case WIFI_AUTH_OPEN: case WIFI_AUTH_WPA2_PSK: case WIFI_AUTH_WPA_WPA2_PSK: case WIFI_AUTH_WPA3_PSK: case WIFI_AUTH_WPA2_WPA3_PSK: break;
+            case WIFI_AUTH_WEP: case WIFI_AUTH_WPA_PSK: cannot = "Its security is too old to be safe.\nIts owner should change it to WPA2"; break;
+            case WIFI_AUTH_WPA2_ENTERPRISE: case WIFI_AUTH_WPA3_ENTERPRISE: case WIFI_AUTH_WPA2_WPA3_ENTERPRISE: case WIFI_AUTH_WPA3_ENT_192: case WIFI_AUTH_WPA_ENTERPRISE:
+                cannot = "It wants a user name as well,\nwhich Softkey can't give it"; break;
+            default: cannot = "It has a kind of security\nthat Softkey doesn't know";
+            }
+            if (name != raw) cannot = "Its name has letters in it\nthat Softkey can't use";
+            places.push_back({name, found[i].rssi, found[i].authmode != WIFI_AUTH_OPEN, cannot});
         }
         tell([places](Network &network, int64_t) { network.scanned(places); });
     }
@@ -157,7 +169,7 @@ void Board::start_wired() {
 // Wi-Fi
 
 bool Board::has_wifi() {
-#if CONFIG_SOFTKEY_WIFI
+#if CONFIG_SOFTKEY_WIFI || CONFIG_SOFTKEY_PRETEND_WIFI
     return true;
 #else
     return false;
@@ -176,6 +188,7 @@ void Board::start_wifi() {
     wifi_init_config_t config = WIFI_INIT_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(esp_wifi_init(&config));
     ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));        // the settings file has it
+    esp_log_level_set("wifi", ESP_LOG_WARN);                        // it would write the network's name on the console
 }
 
 /// Has the radio do what is wanted of it, or turns it off
@@ -281,6 +294,17 @@ void Board::scan() {
     if (!wifi_started_ && !hotspot_) { joined_ = true; wifi_mode(); }
     if (esp_wifi_scan_start(nullptr, false) != ESP_OK) log("Could not look for networks");
 }
+
+#elif CONFIG_SOFTKEY_PRETEND_WIFI
+
+void Board::join(const std::string &name, const std::string &password) {
+    auto why = pretend::why_not(name, password);
+    app_->post([this, name, why] { if (why.empty()) app_->network().joined("192.0.2.77", platform::now_ms()); else app_->network().lost(why, platform::now_ms(), name); });
+}
+void Board::leave() {}
+void Board::open_hotspot(const std::string &, const std::string &) {}
+void Board::close_hotspot() {}
+void Board::scan() { app_->post([this] { app_->network().scanned(pretend::places()); }); }
 
 #else
 

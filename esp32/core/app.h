@@ -18,6 +18,7 @@
 #include "plugin.h"
 #include "script.h"
 #include "updates.h"
+#include "wifi_setup.h"
 
 namespace softkey {
 
@@ -78,11 +79,13 @@ public:
         uint32_t number = 0;
         Bitmap bitmap;
         bool lit = true, secret = false;                // secret is only for someone in front of the dial pad
+        bool typing = false;                            // and this has a Wi-Fi password on it
         int contrast = 15;
     };
     /// What the screen should show. Waits up to `wait_ms` for something newer than `since`, and says whether there was.
     bool frame(Frame &out, uint32_t since, int wait_ms);
     void key_pressed(const std::string &key) { post([=, this] { press(key, false); }); }
+    void key_released(const std::string &key) { post([=, this] { if (wifi_) wifi_->release(key); }); }
     void pad_changed(bool connected, const std::string &remark);
 
     // On the app's own thread, so inside post() or call()
@@ -160,10 +163,11 @@ private:
     std::vector<std::unique_ptr<Plugin>> plugins_;
     Route route_;
     std::optional<Question> question_;
+    std::unique_ptr<WifiSetup> wifi_;                   // while that is on the screen, over everything else
     std::string code_, flash_, answering_, pad_remark_;     // answering_ is who last had a key from any page
     std::map<std::string, std::pair<std::string, int64_t>> api_alerts_;
     int64_t last_use_ = 0, refreshed_ = 0, code_until_ = 0, flash_until_ = 0, answer_until_ = 0;
-    bool is_dim_ = false, pad_ = false, stopping_ = false;
+    bool is_dim_ = false, pad_ = false, offered_wifi_ = false, stopping_ = false;
     int crashes_;                                       // after three, plugins that aren't basics aren't started. After six, added ones aren't even read.
 
     std::mutex lock_;

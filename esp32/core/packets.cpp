@@ -42,13 +42,14 @@ Packet backlight_packet(bool on) { return command(BACKLIGHT, on); }
 Packet contrast_packet(int level) { return command(CONTRAST, std::clamp(level, 1, 30)); }
 Packet lights_off_packet() { return command(LIGHTS); }
 
-std::optional<std::string> KeyReader::read(const uint8_t *data, size_t length, int64_t now_ms) {
-    // The same checks as the Python driver: byte 6 says it is a press
-    if (length < 7 || data[6] != 1 || data[4] >= std::size(KEY_NAMES)) return std::nullopt;
+std::optional<KeyEvent> KeyReader::read(const uint8_t *data, size_t length, int64_t now_ms) {
+    // As in protocol/payload_description.md: byte 6 is 1 for down and 0 for up
+    if (length < 7 || data[6] > 1 || data[4] >= std::size(KEY_NAMES)) return std::nullopt;
+    if (!data[6]) return data[0] == 0x30 ? std::optional(KeyEvent{KEY_NAMES[data[4]], false}) : std::nullopt;
     if (data[4] == last_ && now_ms - when_ <= 50) return std::nullopt;
     last_ = data[4];
     when_ = now_ms;
-    return KEY_NAMES[last_];
+    return KeyEvent{KEY_NAMES[last_], true};
 }
 
 std::optional<Packet> Screen::next() {

@@ -2,6 +2,10 @@ menu "Softkey"
     config SOFTKEY_WIFI
         bool "Use Wi-Fi"
         default y
+    config SOFTKEY_PRETEND_WIFI
+        bool "Made-up Wi-Fi networks, for QEMU"
+        depends on !SOFTKEY_WIFI
+        default n
     config SOFTKEY_PRETEND_PAD
         bool "Pretend dial pad, worked from the console"
         default n
