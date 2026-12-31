@@ -1,7 +1,9 @@
 """Run with: python3 -m unittest discover tests"""
+import errno
 import os
 import sys
 import tempfile
+import threading
 import unittest
 
 import usb.core
@@ -86,6 +88,29 @@ class SimulatorTest(unittest.TestCase):
                     b'\x42\x00\x40\x00\x00\x00\xa2\x00\x8c\x01' + bytes(54)):
             with self.assertRaises(ProtocolError):
                 self.sim._receive(bad)
+
+    def test_unplug_and_plug_in(self):
+        old_in, old_out = self.sim.get_active_configuration()[(0, 0)]
+        self.sim._receive(b'\x4a\x00\x40\x00\x01' + bytes(59))
+        self.assertTrue(self.sim.backlight)
+        self.sim.unplug()
+        self.assertIsNone(usb.core.find(idVendor=0x1cbe, idProduct=0x0009))
+        self.sim.plug_in()
+        self.assertIs(usb.core.find(idVendor=0x1cbe, idProduct=0x0009), self.sim)
+        self.assertFalse(self.sim.backlight)
+        for use in (lambda: old_in.read(64, 50), lambda: old_out.write(bytes(64))):
+            with self.assertRaises(usb.core.USBError) as raised:
+                use()
+            self.assertEqual(raised.exception.errno, errno.ENODEV)
+
+    def test_unplug_interrupts_a_read(self):
+        ep_in = self.sim.get_active_configuration()[(0, 0)][0]
+        timer = threading.Timer(0.1, self.sim.unplug)
+        timer.start()
+        self.addCleanup(timer.join)
+        with self.assertRaises(usb.core.USBError) as raised:
+            ep_in.read(64, 5000)
+        self.assertNotIsInstance(raised.exception, usb.core.USBTimeoutError)
 
     def test_screenshot(self):
         with tempfile.TemporaryDirectory() as folder:

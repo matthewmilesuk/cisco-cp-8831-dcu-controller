@@ -25,6 +25,7 @@ whether a V02/V03 unit behaves the same. It only knows what is in the notes.
 """
 import argparse
 import contextlib
+import errno
 import os
 import queue
 import runpy
@@ -57,29 +58,51 @@ class ProtocolError(ValueError):
     """The driver sent something the protocol notes do not allow"""
 
 
-class _OutEndpoint:
-    bEndpointAddress = 0x01
+class _Endpoint:
+    """Belongs to one plugging-in, and stays dead after the cable is pulled"""
 
     def __init__(self, sim):
         self._sim = sim
+        self._events = sim._events
+
+    def _use(self):
+        if self not in self._sim._interface:
+            raise usb.core.USBError('No such device (it may have been disconnected)',
+                                    errno=errno.ENODEV)
+        self._sim.claimed = True    # pyusb claims the interface on first use
+
+
+class _OutEndpoint(_Endpoint):
+    bEndpointAddress = 0x01
 
     def write(self, data, timeout=None):
+        self._use()
         self._sim._receive(bytes(data))
         return len(data)
 
 
-class _InEndpoint:
+class _InEndpoint(_Endpoint):
     bEndpointAddress = 0x81
+
+    def read(self, size, timeout=None):
+        self._use()
+        wait = None if not timeout else timeout / 1000
+        try:
+            packet = self._events.get(timeout=wait)
+        except queue.Empty:
+            raise usb.core.USBTimeoutError('Operation timed out') from None
+        self._use()     # the cable may have been pulled while waiting
+        return packet
+
+
+class _Context:
+    """The part of a pyusb device that usb.util.dispose_resources() uses"""
 
     def __init__(self, sim):
         self._sim = sim
 
-    def read(self, size, timeout=None):
-        wait = None if not timeout else timeout / 1000
-        try:
-            return self._sim._events.get(timeout=wait)
-        except queue.Empty:
-            raise usb.core.USBTimeoutError('Operation timed out') from None
+    def dispose(self, device, close_handle=True):
+        self._sim.claimed = False
 
 
 class SimulatedDCU:
@@ -88,15 +111,32 @@ class SimulatedDCU:
     def __init__(self, vid=0x1cbe, pid=0x0009):
         self.idVendor = vid
         self.idProduct = pid
-        self.backlight = False
-        self.contrast = None        # last level sent
-        self.led = bytes(4)         # last LED bytes sent, exactly as received
         self.rows_received = 0      # total row packets, to measure efficiency
-        self._glass = Image.new('1', (WIDTH, HEIGHT), 0)
-        self._events = queue.Queue()
+        self.claimed = False        # True while a program holds the interface
+        self._ctx = _Context(self)
         self._lock = threading.Lock()
         self._changes = 0
+        self._interface = []
+        self.plug_in()
+
+    # The cable
+
+    def plug_in(self):
+        """Start afresh, as the unit does when it gets power"""
+        with self._lock:
+            self.backlight = False
+            self.contrast = None    # last level sent
+            self.led = bytes(4)     # last LED bytes sent, exactly as received
+            self._glass = Image.new('1', (WIDTH, HEIGHT), 0)
+            self._changes += 1
+        self._events = queue.Queue()
         self._interface = [_InEndpoint(self), _OutEndpoint(self)]
+
+    def unplug(self):
+        """Pull the cable: every use of the device fails from now on"""
+        self._interface = []
+        self.claimed = False
+        self._events.put(None)      # wake up a waiting read
 
     # What pyusb would offer
 
@@ -109,7 +149,8 @@ class SimulatedDCU:
         real_find = usb.core.find
 
         def find(find_all=False, idVendor=None, idProduct=None, **kwargs):
-            match = (idVendor in (None, self.idVendor)
+            match = (bool(self._interface)
+                     and idVendor in (None, self.idVendor)
                      and idProduct in (None, self.idProduct))
             if find_all:
                 return iter([self] if match else [])
