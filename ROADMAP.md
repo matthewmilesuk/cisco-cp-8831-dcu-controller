@@ -23,6 +23,7 @@ V01, V02 and V03 units are on their way. For each one:
 - [ ] Is the screen readable with the backlight off?
 - [ ] What happens when the cable is really pulled, and when the Mac really sleeps?
 - [ ] How much power does it use?
+- [ ] Measure the [plug inside](docs/board.md), and the space around it
 - [ ] Write up what differs between versions
 
 ## Next: more for servers

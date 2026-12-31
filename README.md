@@ -32,7 +32,7 @@ The Cisco 8831 conference phone has a separate dial pad on a cable: a crisp 396 
 </picture>
 
 ## Getting started
-1. **Find a dial pad.** Look for `CP-8831-DCU-S`, or a whole 8831 phone. Check the USB plug is still on the cable. [More on the hardware and versions](HARDWARE.md).
+1. **Find a dial pad.** Look for `CP-8831-DCU-S`, or a whole 8831 phone. Check the USB plug is still on the cable. [More on the hardware and versions](HARDWARE.md). [What's inside](docs/board.md).
 2. **Connect it.** It has a male micro USB plug, so you'll need an adapter or a [small cable job](HARDWARE.md#usb-cable).
 3. **Choose your software.** On a Mac, [build the app](mac/README.md#building). On a server or Raspberry Pi, [install the service](linux/README.md). To make something of your own, start with [the Python driver](PYTHON.md).
 
