@@ -112,6 +112,16 @@ import SwiftUI
                 capture(sheet, to: folder.appending(path: "link\(ending).png"))
                 sheet.close()
             } else { print("FAIL no plugin to show") }
+            // Made up. Nothing is looked for.
+            model.updating.pretend(.ready(.example))
+            let update = NSWindow(contentViewController: NSHostingController(rootView: UpdateView().environment(model)))
+            update.title = "Software Update"
+            update.isReleasedWhenClosed = false
+            update.orderFrontRegardless()
+            try? await Task.sleep(for: .seconds(1.5))
+            capture(update, to: folder.appending(path: "update\(ending).png"))
+            update.close()
+            model.updating.pretend(.idle)
             NotificationCenter.default.post(name: settings, object: nil)
             try? await Task.sleep(for: .seconds(2))
             if let other = NSApp.windows.first(where: { $0 !== window && $0.isVisible && $0.styleMask.contains(.titled) }) { capture(other, to: folder.appending(path: "settings\(ending).png")); other.close() } else { print("no settings window") }

@@ -21,6 +21,15 @@ With a link, you see its name, what it says it uses, where it can connect and wh
 
 It isn't updated by itself. To get a newer version, remove it and add it again.
 
+## Updating
+Choose Softkey > Check for Updates. It looks at this project's releases on GitHub, and nothing is installed until you say so. In Settings you can have it look once a day, which is off at first. Your settings and plugins are kept.
+
+- Every update is signed, and Softkey refuses one that isn't ours or has been changed. It never goes back to an older version.
+- It needs no admin rights. The new version takes the old one's place, and if it doesn't start within 30 seconds, the old one is put back.
+- If your copy can't be replaced, for example because it's still on the disk image, Softkey opens the download for you to drag across yourself.
+
+**Not switched on yet.** There are no releases, and no key to sign them with, so for now it says updates aren't set up.
+
 ## Building
 The Command Line Tools are enough (`xcode-select --install`). Xcode also works: open `Package.swift`.
 
@@ -29,6 +38,11 @@ scripts/build.sh          # build/Softkey.app and a .dmg
 scripts/build.sh debug    # the app only, for working on it
 scripts/test.sh
 ```
+
+### Making a release
+[`tools/updates.swift`](../tools/updates.swift) signs the list of updates that goes with each release. Its first lines say how. The private key is made once, and must never be in this repository. The public half goes in `Sources/DCUKit/Updates.swift`.
+
+A debug build can try an update from a folder on your own Mac, using `SOFTKEY_TEST_ADDRESS` and `SOFTKEY_TEST_KEY`. A release build ignores both.
 
 ## What's where
 | | |

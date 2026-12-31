@@ -12,6 +12,7 @@ import SwiftUI
         .defaultSize(width: 1300, height: 800)
         .commands {
             CommandGroup(replacing: .newItem) {}
+            CommandGroup(after: .appInfo) { UpdateButton().environment(model) }
             CommandMenu("Dial Pad") {
                 Button("Home") { model.go(.home) }.keyboardShortcut("h", modifiers: [.command, .shift])
                 Button("More") { model.go(.more) }.keyboardShortcut("m", modifiers: [.command, .shift])
@@ -23,6 +24,8 @@ import SwiftUI
                 Button("Reload Plugins") { model.loadPlugins() }.keyboardShortcut("r")
             }
         }
+        Window("Software Update", id: UpdateView.window) { UpdateView().environment(model) }
+            .windowResizability(.contentSize).defaultLaunchBehavior(.suppressed).restorationBehavior(.disabled)
         Settings { SettingsView().environment(model) }
         MenuBarExtra("Softkey", systemImage: "square.grid.3x3.topleft.filled") { MenuPanel().environment(model) }
             .menuBarExtraStyle(.window)
@@ -31,6 +34,7 @@ import SwiftUI
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
+        AppModel.shared.updating.finish()
         #if DEBUG
         Snapshot.takeIfAsked()
         #endif
@@ -57,6 +61,7 @@ struct MainView: View {
     @Environment(AppModel.self) private var model
     @SceneStorage("area") private var area = Area.pages
     @Environment(\.openSettings) private var openSettings
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         NavigationSplitView {
@@ -74,6 +79,11 @@ struct MainView: View {
             case .hardware: HardwareView()
             case .make: MakeView()
             }
+        }
+        .onChange(of: model.updating.wantsWindow, initial: true) {
+            guard model.updating.wantsWindow else { return }
+            model.updating.wantsWindow = false
+            openWindow(id: UpdateView.window)
         }
         #if DEBUG
         .onReceive(NotificationCenter.default.publisher(for: Snapshot.settings)) { _ in openSettings() }
@@ -109,6 +119,7 @@ struct MenuPanel: View {
                     }
                 }
             }
+            if case .ready(let update) = model.updating.state { UpdateButton(title: "Softkey \(update.version) Is Ready…") }
             HStack {
                 UnitLabel()
                 Spacer()
