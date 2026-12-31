@@ -510,7 +510,12 @@ class HotspotTest(Running):
         site = self.site
         name, password = site.until(lambda: next((line.split()[2:] for line in self.said if line.startswith('wifi: hotspot Softkey')), None), 'the hotspot')
         shown, _ = self.pad()
-        self.assertTrue(says(shown, {'title': 'Softkey', 'detail': 'Wi-Fi set-up', 'big': password, 'lines': [f'Join {name} with that password,', 'then open 192.168.4.1']}, ['Clock', 'Timer', 'Stopwatch', 'More'], most=1500))     # Pillow moves some pairs of letters together
+        # The password is as large as fits, in sizes that Linux doesn't share, so only what is round it is compared
+        expected = pages.draw({'title': 'Softkey', 'detail': 'Wi-Fi set-up', 'big': '', 'lines': ['', '', '', f'Join {name} with that password,', 'then open 192.168.4.1']}, ['Clock', 'Timer', 'Stopwatch', 'More'])
+        for area in ((0, 0, 396, 30), (0, 138, 396, 162)):
+            self.assertLessEqual(differences(shown.crop(area), expected.crop(area)), 6)
+        self.assertGreater(sum(shown.crop((0, 30, 396, 88)).convert('L').tobytes()) / 255, 1500)
+        self.assertEqual(len(password), 10)
         # A phone looking for a website it knows is sent to this one
         status, headers, _ = site.ask('GET', '/generate_204', headers={'Host': 'connectivitycheck.example'})
         self.assertEqual((status, headers['Location']), (302, 'http://192.168.4.1/'))
