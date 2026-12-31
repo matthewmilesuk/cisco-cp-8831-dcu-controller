@@ -1,10 +1,12 @@
 // Checks of the parts that need no plugin or network. Prints what is wrong, and returns how many things were.
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <iostream>
 #include <iterator>
 #include <sstream>
 
+#include "history.h"
 #include "json.h"
 #include "network.h"
 #include "packets.h"
@@ -318,7 +320,63 @@ static void updates() {
     CHECK(!read_release("{}", "", "", "esp32-s3", why) && !read_release("{}", std::string(88, 'A'), std::string(32, 0), "esp32-s3", why));
 }
 
+static void history() {
+    // It takes the same room however long it runs, and little of the 8 MB
+    CHECK(History::memory() < 32 * 1024);
+    auto read = [](const History &h, const char *range, int64_t now) { return Json::parse(h.readings(range, now)).value_or(Json()); };
+    {
+        History h;
+        auto day = read(h, "day", 5000);
+        CHECK(day["degrees"].items().size() == 720 && day["link"].text() == std::string(720, '-') && day["now"].text() == "-");
+        CHECK(h.readings("week", 0).empty() && h.events(0).items().empty());
+        for (auto &one : day["degrees"].items()) CHECK(one.is(Json::Null));
+    }
+    {   // Averages, the worst of the network, and gaps that stay gaps
+        History h;
+        int64_t t = 1000000 * 120000LL;
+        for (int i = 0; i < 120; i++) h.reading(t + i * 1000, i < 60 ? 40 : 50, i == 30 ? History::Lost : History::Good);
+        t += 120000;
+        h.reading(t, std::nullopt, History::Weak);
+        auto day = read(h, "day", t);
+        auto &degrees = day["degrees"].items();
+        CHECK(degrees[718].number() == 45 && degrees[719].is(Json::Null) && degrees[717].is(Json::Null));
+        CHECK(day["link"].text().substr(716) == "--lw" && day["now"].text() == "w");
+        h.reading(t + 600000, 60, History::Cable);
+        day = read(h, "day", t + 600000);
+        CHECK(day["link"].text().substr(713) == "lw----c" && day["degrees"].items()[719].number() == 60 && day["degrees"].items()[716].is(Json::Null));
+        // Nothing heard for a while is nothing known
+        CHECK(read(h, "live", t + 610000)["now"].text() == "-");
+        CHECK(read(h, "day", t + 86400000 * 3)["link"].text() == std::string(720, '-'));
+        h.reading(t + 86400000LL * 3, 20, History::Good);
+        CHECK(read(h, "day", t + 86400000LL * 3)["link"].text() == std::string(719, '-') + "g");
+    }
+    {   // Odd readings are left out
+        History h;
+        h.reading(0, NAN, History::Good);
+        h.reading(100, 5000, History::Good);
+        CHECK(read(h, "live", 100)["degrees"].items()[149].is(Json::Null));
+        h.reading(200, -3.24, History::Good);
+        CHECK(read(h, "live", 200)["degrees"].items()[149].number() == -3.2);
+    }
+    {   // Newest first, no more than so many, and the same thing twice is counted
+        History h;
+        for (int i = 0; i < 250; i++) h.event(i * 1000, History::Alert, History::Look, "Alert " + std::to_string(i), "Test");
+        h.event(260000, History::Alert, History::Look, "Alert 249", "Test");
+        h.event(261000, History::Alert, History::Look, "", "Test");
+        auto events = h.events(270000).items();
+        CHECK(int(events.size()) == History::MOST_EVENTS && events[0]["text"].text() == "Alert 249" && events[0]["times"].number() == 2 && events[0]["ago"].number() == 10 && events[0]["firstAgo"].number() == 21);
+        CHECK(events.back()["text"].text() == "Alert 150" && events[1]["times"].is(Json::Null));
+        std::string longest;
+        for (int i = 0; i < 200; i++) longest += "é";
+        h.event(280000, History::Plugins, History::Failed, "x" + longest, longest);
+        auto last = h.events(280000).items()[0];
+        CHECK(last["text"].text().size() < History::LONGEST_TEXT && clean_utf8(last["text"].text()) == last["text"].text() && clean_utf8(last["from"].text()) == last["from"].text());
+        CHECK(last["kind"].text() == "plugin" && last["state"].text() == "bad");
+    }
+}
+
 int main(int, char **values) {
+    history();
     updates();
     typing();
     packets(values[1]);

@@ -70,6 +70,7 @@ public:
     const std::string &wifi_name() const { return saved_.name; }
     bool is_trying() const { return !trial_.name.empty(); }
     const std::string &trial_problem() const { return problem_; }
+    int trials() const { return trials_; }              // how many times a new network has been tried
     int successes() const { return successes_; }        // how many times a new network has worked
     /// Someone should choose a network: there is no other way on, and waiting hasn't helped
     bool needs_setting_up(int64_t now) const;
@@ -101,7 +102,7 @@ private:
     std::string bluetooth_code_;
     bool bluetooth_guest_ = false;
     int64_t bluetooth_until_ = 0;
-    int guests_ = 0, successes_ = 0;
+    int guests_ = 0, trials_ = 0, successes_ = 0;
     int64_t offline_since_ = 0, joining_since_ = 0, close_at_ = 0, scan_since_ = 0, attended_until_ = 0, trial_worked_at_ = -1;
 };
 

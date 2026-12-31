@@ -116,6 +116,7 @@ void Network::try_wifi(const Wifi &wifi, int64_t now) {
     problem_.clear();
     wireless_.clear();
     trial_ = wifi;
+    trials_++;
     close_at_ = hotspot_ ? now + SET_UP_FOR : 0;
     join(wifi, now);
 }

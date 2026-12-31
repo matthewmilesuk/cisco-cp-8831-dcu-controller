@@ -11,6 +11,7 @@ namespace softkey {
 namespace {
 
 constexpr int16_t NO_READING = INT16_MIN;
+constexpr char LETTERS[] = "-cgwl";         // for each Link
 
 /// As much as fits, without cutting a letter in half
 void put(char *to, size_t room, std::string_view text) {
@@ -45,7 +46,7 @@ template <int64_t step, int count> void History::Track<step, count>::add(int64_t
     one.link = std::max(one.link, link);
 }
 
-template <int64_t step, int count> std::string History::Track<step, count>::write(int64_t now) const {
+template <int64_t step, int count> std::string History::Track<step, count>::write(int64_t now, Link present) const {
     int64_t newest = now / step;
     std::string degrees, links;
     degrees.reserve(count * 6);
@@ -56,11 +57,11 @@ template <int64_t step, int count> std::string History::Track<step, count>::writ
         if (!degrees.empty()) degrees += ',';
         if (one.tenths == NO_READING) degrees += "null";
         else { char text[12]; snprintf(text, sizeof text, "%.1f", one.tenths / 10.0); degrees += text; }
-        links += "-cgwl"[one.link];
+        links += LETTERS[one.link];
     }
     // `into` is how far through the newest one it is
     return "{\"step\":" + std::to_string(step / 1000) + ",\"into\":" + std::to_string(now % step / 1000) + ",\"up\":" + std::to_string(now / 1000) +
-           ",\"degrees\":[" + degrees + "],\"link\":\"" + links + "\"}";
+           ",\"degrees\":[" + degrees + "],\"link\":\"" + links + "\",\"now\":\"" + LETTERS[present] + "\"}";
 }
 
 History::History() : kept_(static_cast<Kept *>(platform::allocate(sizeof(Kept)))) {
@@ -77,6 +78,8 @@ size_t History::memory() { return sizeof(Kept); }
 
 void History::reading(int64_t now, std::optional<double> degrees, Link link) {
     if (!kept_ || now < 0) return;
+    kept_->present = link;
+    kept_->heard = now;
     kept_->live.add(now, degrees, link);
     kept_->hour.add(now, degrees, link);
     kept_->day.add(now, degrees, link);
@@ -102,9 +105,10 @@ void History::event(int64_t now, Kind kind, State state, std::string_view text, 
 
 std::string History::readings(std::string_view range, int64_t now) const {
     if (!kept_) return "";
-    if (range == "live") return kept_->live.write(now);
-    if (range == "hour") return kept_->hour.write(now);
-    if (range == "day") return kept_->day.write(now);
+    auto present = now - kept_->heard < 5000 ? kept_->present : None;
+    if (range == "live") return kept_->live.write(now, present);
+    if (range == "hour") return kept_->hour.write(now, present);
+    if (range == "day") return kept_->day.write(now, present);
     return "";
 }
 

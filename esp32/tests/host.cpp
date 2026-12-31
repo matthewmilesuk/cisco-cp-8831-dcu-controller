@@ -237,7 +237,7 @@ int main(int count, char **values) {
                 app.call([&] { app.network().lost("It went away", platform::now_ms()); });
             } else if (line == "yesterday") {
                 app.call([&] {
-                    int64_t now = platform::now_ms();
+                    int64_t now = platform::now_ms(), hour = 3600000;
                     app.history().~History();
                     new (&app.history()) History;
                     for (int64_t t = std::max<int64_t>(now - 86400000, 0); t < now; t += 1000) {
@@ -246,6 +246,11 @@ int main(int count, char **values) {
                         app.history().reading(t, 50 + 3 * sin(x * 9) + 2 * sin(x * 31) + sin(x * 140) / 2 + 5 * exp(-pow((x - 0.7) / 0.03, 2)),
                                               x > 0.6 && x < 0.606 ? History::Lost : x > 0.84 && x < 0.87 ? History::Weak : History::Good);
                     }
+                    app.history().event(now - 26 * hour, History::Starts, History::Plain, "The power came on");
+                    app.history().event(now - 26 * hour + 1000, History::Updates, History::Working, "Updated from 0.2.1 to 0.4.0");
+                    app.history().event(now - 96 * hour / 10, History::Connection, History::Failed, "Lost Wi-Fi");
+                    app.history().event(now - 95 * hour / 10, History::Connection, History::Working, "Joined Wi-Fi again");
+                    app.history().event(now - 2 * hour, History::Alert, History::Look, "Someone is at the door", "Doorbell");
                 });
             } else if (line == "wrong codes") {
                 app.call([&] { app.network().bluetooth(app.network().bluetooth_code(), Network::Refused); });

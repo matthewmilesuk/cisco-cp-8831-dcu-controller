@@ -46,13 +46,15 @@ private:
         Reading all[count];
         void clear();
         void add(int64_t now, std::optional<double> degrees, Link link);
-        std::string write(int64_t now) const;
+        std::string write(int64_t now, Link present) const;
     };
     struct Event { int64_t first, last; uint16_t times; Kind kind; State state; char text[LONGEST_TEXT], from[LONGEST_NAME]; };
     struct Kept {
         Track<2000, 150> live;          // five minutes
         Track<15000, 240> hour;
         Track<120000, 720> day;
+        Link present;                   // the last one, as those above are the worst of a while
+        int64_t heard;
         int events, next;
         Event all[MOST_EVENTS];
     };

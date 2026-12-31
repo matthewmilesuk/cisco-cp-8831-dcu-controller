@@ -58,7 +58,7 @@ function format(options, ago) {
     const when = new Date(Date.now() - ago * 1000)
     try { return new Intl.DateTimeFormat('en-GB', { ...options, timeZone: all.settings.zone }).format(when) } catch { return new Intl.DateTimeFormat('en-GB', options).format(when) }
 }
-const clockTime = (ago, seconds) => format({ hour: 'numeric', minute: '2-digit', ...(seconds && { second: '2-digit' }), hour12: all.settings.hours === '12' }, ago)
+const clockTime = (ago, seconds) => format({ hour: all.settings.hours === '12' ? 'numeric' : '2-digit', minute: '2-digit', ...(seconds && { second: '2-digit' }), hour12: all.settings.hours === '12' }, ago)
 const exactly = ago => `${format({ day: 'numeric', month: 'short', year: 'numeric' }, ago)}, ${clockTime(ago)}`
 const ago = seconds => h('time', { title: exactly(seconds), className: 'bm-quiet' }, since(seconds))
 
@@ -105,9 +105,11 @@ function answering(yes) {
     if (away === !yes) return
     away = !yes
     showAway()
+    if (all) freshen()
 }
 
 function showAway() {
+    document.body.classList.toggle('is-away', away)
     for (const one of document.querySelectorAll('[data-live]')) one.replaceChildren(...liveWords())
     const box = document.getElementById('away')
     if (!box) return
@@ -181,13 +183,13 @@ function firstTime() {
         try { await ask('/api/setup/code', {}); form.hidden = false; show.hidden = true; code.focus() } catch (e) { toast(e.message, true); show.disabled = false }
     } })
     const code = h('input', { className: 'bm-input sk-digits', inputMode: 'numeric', autocomplete: 'one-time-code', placeholder: '123 456', maxLength: 9 })
-    const digits = field('The six digits on the dial pad’s screen', code, { hint: 'They’re in two groups of three. Leave the space out if you like.' })
+    const digits = field('Six-digit code', code, { hint: 'On the dial pad’s screen, in two groups of three' })
     const password = secret({ autocomplete: 'new-password', maxLength: 200 }), word = field('A new password for this website', password.input, { box: password.box, hint: 'At least 8 letters or numbers' })
     const go = main('Set password')
     const form = h('form', { hidden: true, noValidate: true, onsubmit: async event => {
         event.preventDefault()
         const typed = code.value.replace(/\D/g, '')
-        if (typed.length !== 6) return digits.wrong(typed.length ? `It has six digits. That’s ${typed.length}.` : 'Type the six digits')
+        if (typed.length !== 6) return digits.wrong(typed.length ? typed.length < 6 ? `That’s ${typed.length} of the 6 digits` : 'That’s too many digits' : 'Type the six digits')
         if (password.input.value.length < 8) return word.wrong('Use at least 8')
         go.disabled = true
         try {
@@ -226,7 +228,7 @@ const STRENGTH = ['Weak', 'Fair', 'Good', 'Strong']
 
 /// A list of networks that keeps itself up to date. `joined` is called once it is on one.
 function wifiList(joined) {
-    const box = h('div', { className: 'sk-wifi' }), told = h('p', { className: 'sk-hint', role: 'status' })
+    const box = h('div', { className: 'sk-wifi' }), told = h('p', { className: 'sk-hint', role: 'status', hidden: true })
     let open = null, last = '', waiting = false, stopped = false
     const join = async (name, password) => {
         try { await ask('/api/wifi/join', { name, password }); waiting = true; open = null; last = ''; look() } catch (e) { toast(e.message, true) }
@@ -263,13 +265,14 @@ function wifiList(joined) {
             const now = await ask('/api/wifi')
             draw(now)
             told.textContent = now.problem
+            told.hidden = !now.problem
             told.className = now.problem ? 'sk-hint sk-bad' : 'sk-hint'
             if (waiting && !now.trying) { waiting = false; if (!now.problem) { stopped = true; return joined(now) } }
-        } catch { if (waiting) { told.textContent = 'Softkey stopped answering here. If the dial pad now shows an address, it worked. Join your usual Wi-Fi and open that address.' } }
+        } catch { if (waiting) { told.hidden = false; told.textContent = 'Softkey stopped answering here. If the dial pad now shows an address, it worked. Join your usual Wi-Fi and open that address.' } }
         box.timer = setTimeout(look, 1500)
     }
     ask('/api/wifi/look', {}).catch(() => {}).finally(look)
-    return h('div', { className: 'sk-gap' }, box, told)
+    return h('div', { className: 'sk-gap' }, told, box)
 }
 
 function wifiDoor() {
@@ -305,6 +308,7 @@ addEventListener('hashchange', async () => {
     found = null
     route()
     draw()
+    load().then(freshen).catch(() => {})        // what was just drawn may be a few seconds old
     if (view !== before || (phone.matches && chosen !== had)) { scrollTo(0, 0); document.getElementById('main')?.focus({ preventScroll: true }) }
     else if (chosen && chosen !== had) document.querySelector('.sk-panel')?.focus()
     else if (had && !chosen) document.querySelector(`[data-f="${CSS.escape(had)}"]`)?.focus()
@@ -313,8 +317,8 @@ addEventListener('beforeunload', event => { if (changes()) event.preventDefault(
 
 // What has been changed and not saved yet. It is kept through a redraw.
 
-let draft = {}, keepDraft = null
-const changes = () => Object.keys(draft).length > 0
+let draft = {}, keepDraft = null, saving = false
+const changes = () => !saving && Object.keys(draft).length > 0
 function edit(name, value, was) {
     if (value === was) delete draft[name]; else draft[name] = value
     const bar = document.querySelector('.sk-savebar')
@@ -323,7 +327,7 @@ function edit(name, value, was) {
 }
 /// The bar that appears once there is something to save. `save` says whether it was.
 function saveBar(help, save) {
-    keepDraft = async () => { if (!await save()) return; draft = {}; draw() }
+    keepDraft = async () => { saving = true; const done = await save(); saving = false; if (done) { draft = {}; draw() } }
     return h('div', { className: 'sk-savebar', role: 'group', 'aria-label': 'Changes', hidden: !changes() }, h('span', { className: 'sk-help' }, help),
         plain('Undo', () => { draft = {}; draw() }), main('Save changes', { type: 'button', onclick: event => { const button = event.target; button.disabled = true; keepDraft().finally(() => { button.disabled = false }) } }))
 }
@@ -388,7 +392,7 @@ function draw() {
     scrollTo(0, scroll)
     if (inner) document.querySelector('.sk-panel')?.scrollTo(0, inner)
     // Often enough to notice that it has gone, or come back
-    every(away ? 3 : 10, async () => { const now = await ask('/api/state'); if (now.pad !== all.pad) { await load(); freshen() } })
+    every(5, async () => { const now = await ask('/api/state'); if (now.pad !== all.pad) { await load(); freshen() } })
     if (page.ready) page.ready()
 }
 phone.addEventListener('change', () => { if (all && state?.in) draw() })
@@ -412,8 +416,10 @@ const sure = (title, text, yes, no, solid = 'is-bad is-solid') => new Promise(do
 
 const heading = (title, right) => h('div', { className: 'bm-cardhead' }, h('h2', { className: 'bm-h' }, title), right)
 
+let pageTitle = ''      // which a phone's page doesn't repeat
 /// One subject: a card, or on a phone a rounded group with its name above
 function group(title, right, ...inside) {
+    if (phone.matches && title === pageTitle) title = ''
     if (!phone.matches) return h('section', { className: 'bm-card' }, title || right ? heading(title, right) : null, ...inside)
     return h('section', { className: 'sk-set' }, title || right ? h('div', { className: 'bm-insethead' }, h('h2', {}, title), right) : null, h('div', { className: 'bm-inset' }, ...inside))
 }
@@ -476,6 +482,16 @@ function filters(items, groups, extra = []) {
     const shown = items.filter(item => groups.every(([name, choices]) => !on[name]?.size || choices.some(([label, fits]) => on[name].has(label) && fits(item))))
     const column = [...boxes, clear || extra.length ? h('div', { className: 'links' }, clear, ...extra) : null]
     return { shown, any, column, clear }
+}
+// Pressing a heading sorts by it, then the other way, then not at all
+const sorting = {}
+const headings = (names, dots, numbers = []) => h('thead', {}, h('tr', {}, dots && h('th', { className: 'dotc' }, h('span', { className: 'sk-heard' }, 'State')), names.map(name => { const [by, down] = sorting[view] ?? []; return h('th', { scope: 'col', className: numbers.includes(name) ? 'num' : '', 'aria-sort': by === name ? (down ? 'descending' : 'ascending') : null },
+    h('button', { type: 'button', 'data-f': `sort-${name}`, onclick: () => { sorting[view] = by !== name ? [name, false] : down ? null : [name, true]; draw() } }, name)) })))
+function sorted(list, values) {
+    const [by, down] = sorting[view] ?? []
+    if (!values[by]) return list
+    const compare = (a, b) => typeof a === 'number' ? a - b : String(a || '\uffff').localeCompare(String(b || '\uffff'), 'en-GB', { numeric: true })
+    return [...list].sort((a, b) => compare(values[by](a), values[by](b)) * (down ? -1 : 1))
 }
 let filtersOpen = false
 const phoneFilters = narrow => h('details', { className: 'sk-filters', open: filtersOpen || narrow.any, ontoggle: event => { filtersOpen = event.target.open } }, h('summary', { className: 'bm-btn', 'data-f': 'filters' }, icon('filter'), 'Filter'), h('div', { className: 'bm-inset bm-filter', style: 'padding-block:12px' }, ...narrow.column))
@@ -563,33 +579,34 @@ const RANGES = [['live', 'Live', 2], ['hour', '1h', 15], ['day', '1D', 60]]
 let range = null
 
 /// What to say about the network: whether it was lost, or weak, and when
-function linkWords(link, step, into) {
+function linkWords(link, step, into, present) {
     const runs = [], cable = link.includes('c'), what = cable && !/[gw]/.test(link) ? 'cable' : 'Wi-Fi'
     for (let i = 0; i < link.length; i++) if (runs.at(-1)?.is === link[i]) runs.at(-1).n++; else runs.push({ is: link[i], n: 1, from: i })
     const started = run => clockTime((link.length - 1 - run.from) * step + into), length = run => run.n < 2 ? 'briefly' : `for about ${lasting(run.n * step)}`
     const say = (is, state, word) => {
         const those = runs.filter(run => run.is === is), last = those.at(-1)
         if (!last) return null
-        const now = last.from + last.n === link.length
-        return h('span', {}, dot('', state), now ? `${word} since ${started(last)}` : those.length > 1 ? `${word} ${those.length} times, last at ${started(last)}` : `${word} ${length(last)} at ${started(last)}`)
+        return h('span', {}, dot('', state), present === is && last.from + last.n === link.length ? `${word} since ${started(last)}` : those.length > 1 ? `${word} ${those.length} times, last at ${started(last)}` : `${word} ${length(last)} at ${started(last)}`)
     }
-    const end = link.at(-1)
+    const end = present
     return { runs, what, words: [end === 'g' || end === 'c' ? h('span', {}, dot('', 'is-strip-good'), 'Connected now') : null, say('l', 'is-bad', 'Lost'), say('w', 'is-strip-warn', 'Weak'), link.includes('-') ? h('span', {}, dot(), 'No readings where it’s empty') : null] }
 }
 
 const LINKS = { c: 'Cable connected', g: 'Wi-Fi good', w: 'Wi-Fi weak', l: 'No network' }
 
 function graph(data, range) {
-    const { degrees, link, step, into } = data, n = degrees.length, there = degrees.filter(one => one !== null)
+    const { degrees, link, step, into, now } = data, n = degrees.length, there = degrees.filter(one => one !== null)
     const age = i => (n - 1 - i) * step + (i === n - 1 ? 0 : into)
     const spots = { live: 6, hour: phone.matches ? 4 : 7, day: phone.matches ? 4 : 7 }[range], times = [...Array(spots).keys()].map(i => i === spots - 1 ? 'Now' : clockTime((n - 1) * step * (1 - i / (spots - 1))))
-    const linked = linkWords(link, step, into)
-    const strip = [h('span', {}, linked.what === 'cable' ? 'Cable' : 'Wi-Fi'), h('div', { className: 'bm-strip sk-strip', 'aria-hidden': 'true' }, linked.runs.map(run => { const one = h('i', { className: { l: 'n', w: 'p', '-': 'u' }[run.is] ?? '' }); one.style.flex = run.n; return one })), h('span'), h('div', { className: 'sk-states' }, linked.words)]
+    const linked = linkWords(link, step, into, now)
+    const strip = [h('span', { style: 'white-space:nowrap' }, linked.what === 'cable' ? 'Cable' : 'Wi-Fi'), h('div', { className: 'bm-strip sk-strip', 'aria-hidden': 'true' }, linked.runs.map(run => { const one = h('i', { className: { l: 'n', w: 'p', '-': 'u' }[run.is] ?? '' }); one.style.flex = run.n; return one })), h('span'), h('div', { className: 'sk-states' }, linked.words)]
     if (!there.length) return [text(h('span', { className: 'bm-quiet' }, all.degrees === undefined ? 'This board doesn’t measure its own temperature.' : 'No readings in this time.')), h('div', { className: 'sk-graph' }, ...strip)]
 
     // A round scale with four to six lines, that never pretends to start from zero
     const least = Math.min(...there), most = Math.max(...there), gap = most - least > 18 ? 10 : 5
-    const low = Math.floor((least - 1) / gap) * gap, high = Math.max(Math.ceil((most + 1) / gap) * gap, low + gap * 4), rows = (high - low) / gap
+    let low = Math.floor((least - 1) / gap) * gap, high = Math.ceil((most + 1) / gap) * gap
+    while (high - low < gap * 4) if (high - most < least - low) high += gap; else low -= gap
+    const rows = (high - low) / gap
     const x = i => i / (n - 1) * 1000, y = value => (high - value) / (high - low) * 100
     let line = '', area = ''
     for (let i = 0; i < n; i++) {
@@ -630,14 +647,14 @@ function graph(data, range) {
             svg('path', { class: 'grid', d: grid }), svg('path', { class: 'area', d: area }), svg('path', { class: 'line', d: line })), cursor)
     if (pointing !== null) point(pointing)
     const latest = degrees.at(-1) ?? degrees.at(-2)
-    return [h('div', { className: 'sk-graph' }, h('div', { className: 'sk-axis', 'aria-hidden': 'true' }, [...Array(rows + 1).keys()].map(i => h('span', {}, i ? high - i * gap : '°C'))), plot, h('i'), h('div', { className: 'sk-times', 'aria-hidden': 'true' }, times.map(one => h('span', {}, one))), ...strip),
+    return [h('div', { className: 'sk-graph' }, h('div', { className: 'sk-axis', 'aria-hidden': 'true' }, [...Array(rows + 1).keys()].map(i => h('span', {}, i ? high - i * gap : '°C'))), plot, h('i'), h('div', { className: 'sk-times', 'aria-hidden': 'true' }, times.map((one, i) => { const words = h('span', {}, one); words.style.left = `${i * 100 / (spots - 1)}%`; return words })), ...strip),
         h('p', { className: 'sk-hint' }, `${latest === null ? '' : `Now ${Math.round(latest)}°C. `}Lowest ${Math.round(least)}°C, highest ${Math.round(most)}°C. Read on the board since it started ${since(data.up)}, and lost when it restarts.`)]
 }
 let pointing = null
 
 /// The graph's own card, which asks for its readings and keeps up
 function warmth() {
-    const box = h('div', { className: 'sk-gap' }, h('p', { className: 'bm-quiet' }, 'Loading')), mine = turn
+    const box = h('div', { className: 'sk-gap' }, h('div', { className: 'sk-soft', role: 'status', 'aria-label': 'Fetching the readings' })), mine = turn
     range ??= (all.about.seconds ?? 0) < 3600 ? 'live' : all.about.seconds < 21600 ? 'hour' : 'day'
     let timer
     const look = async () => {
@@ -698,13 +715,13 @@ function homeView() {
     if (phone.matches) {
         const flat = (title, right, ...inside) => h('section', { className: 'sk-flat' }, h('div', {}, h('h2', {}, title), right), ...inside)
         return { title: all.name, grey: false, right: ['activity', 'Activity', at('activity')],
-            below: part(() => h('div', { className: 'bm-label' }, dot(all.pad ? 'good' : 'warn'), all.pad ? 'Plugged in and online' : 'Dial pad not plugged in')),
+            below: part(() => h('div', { className: 'bm-label' }, away ? liveWords() : [dot(all.pad ? 'good' : 'warn'), all.pad ? 'Plugged in and online' : 'Dial pad not plugged in'])),
             body: [part(padNote), livePad(), flat('This board', link('Check for updates', checkForUpdate), part(() => facts(rows(true), true)), h('p', { style: 'height:8px' }), part(metrics)),
                 flat('Chip temperature', part(() => h('span', { style: 'color:var(--bm-text-1)' }, all.degrees === undefined ? '' : `${Math.round(all.degrees)}°C`)), heat.box, heat.choose),
                 flat('Plugins', see('plugins'), part(tiles)), flat('Recent activity', see('activity'), part(() => happened(events.events.slice(0, 4))))] }
     }
     const keys = () => {
-        const used = Object.entries(all.keys).filter(([, page]) => page)
+        const used = SLOTS.map(slot => [slot, all.keys[slot]]).filter(([, page]) => page)
         return !used.length ? empty('No keys set', 'Choose what each one opens.') : h('table', { className: 'bm-table' }, h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Key'), h('th', { scope: 'col' }, 'Opens'))),
             h('tbody', {}, used.map(([slot, page]) => h('tr', {}, h('td', {}, keyName(slot)), h('td', { style: 'color:var(--bm-text-1);white-space:normal;overflow-wrap:anywhere' }, pageName(page))))))
     }
@@ -721,7 +738,9 @@ function homeView() {
 
 // Keys
 
-const canChoose = key => key in all.keys
+// In the order they're found on the dial pad. An object would put the numbers first.
+const SLOTS = ['soft1', 'soft2', 'soft3', ...'123456789']
+const canChoose = key => SLOTS.includes(key)
 
 /// The drawing, for choosing a key instead of pressing it
 function keyChooser(small) {
@@ -743,19 +762,19 @@ function keyChooser(small) {
 }
 
 function keyPanel(slot) {
-    const saved = all.keys[slot] ?? '', now = draft.page ?? saved, where = page => Object.keys(all.keys).find(one => one !== slot && all.keys[one] === page)
+    const saved = all.keys[slot] ?? '', now = draft.page ?? saved, where = page => SLOTS.find(one => one !== slot && all.keys[one] === page)
     const choice = (page, name) => { const other = page && where(page); return h('label', { className: 'bm-check' }, h('input', { type: 'radio', name: 'page', value: page, 'data-f': `opens-${page}`, checked: page === now, onchange: () => { edit('page', page, saved); draw() } }), h('span', {}, name), other ? h('span', { className: 'bm-quiet' }, `on ${keyName(other)}`) : null) }
     const on = all.plugins.filter(plugin => plugin.on && plugin.pages.length), moving = now && now !== saved && where(now)
-    const preview = h('div', { className: 'sk-pictures' })
+    const preview = h('div', { className: 'sk-pictures', style: phone.matches ? 'padding-block:12px' : '' })
     if (now) picture(now.split('/')[0], { id: now.split('/')[1], name: pageName(now) }, box => preview.replaceChildren(box))
     return [group('What it opens', null, h('div', { className: 'sk-radio', role: 'radiogroup', 'aria-label': `What ${keyName(slot)} opens` }, choice('', 'Nothing'), on.map(plugin => plugin.pages.map(page => choice(`${plugin.id}/${page.id}`, page.name === plugin.name || plugin.pages.length > 1 ? page.name : `${plugin.name}: ${page.name}`)))),
-        hint(moving ? `It moves here from ${keyName(moving)}.` : 'These come from the plugins that are on.')), now ? preview : null,
+        hint(moving ? `It moves here from ${keyName(moving)}.` : 'These come from the plugins that are on.')), now ? group('How it looks now', null, preview) : null,
     saveBar(`${keyName(slot)}`, () => act(() => ask('/api/keys', { ...(moving && { [moving]: '' }), [slot]: draft.page })))]
 }
 
 function keysView() {
     if (chosen && !canChoose(chosen)) chosen = null
-    const slots = Object.entries(all.keys), from = page => page ? all.plugins.find(one => one.id === page.split('/')[0])?.name : ''
+    const slots = SLOTS.map(slot => [slot, all.keys[slot] ?? '']), from = page => page ? all.plugins.find(one => one.id === page.split('/')[0])?.name : ''
     if (phone.matches) {
         if (chosen) return { title: keyName(chosen), back: at('keys'), body: keyPanel(chosen) }
         const rows = list => list.map(([slot, page]) => h('a', { className: `bm-insetrow is-more ${page ? '' : 'is-off'}`, href: at('keys', slot), 'data-f': slot }, h('span', {}, slot.startsWith('soft') ? keyName(slot) : `Number ${slot}`), h('span', { className: 'v' }, page ? pageName(page) : 'Nothing')))
@@ -764,8 +783,8 @@ function keysView() {
     }
     const narrow = filters(slots, [['Status', [['Opens something', ([, page]) => page], ['Opens nothing', ([, page]) => !page]]], ['Where', [['Under the screen', ([slot]) => slot.startsWith('soft')], ['After pressing More', ([slot]) => !slot.startsWith('soft')]]]], [h('a', { className: 'bm-link', href: at('plugins') }, 'Turn on more plugins')])
     return { body: h('div', { className: 'sk-list' }, h('div', { className: 'bm-filter' }, h('h1', { className: 'bm-title' }, 'Keys'), keyChooser(true), ...narrow.column),
-        h('div', {}, h('p', { className: 'bm-quiet' }, `${narrow.shown.length} of ${slots.length} keys. Soft key 4 always opens More.`), h('div', { className: 'sk-over' }, h('table', { className: 'bm-table' }, h('thead', {}, h('tr', {}, ['Key', 'Opens', 'From'].map(one => h('th', { scope: 'col' }, one)))),
-            h('tbody', {}, narrow.shown.map(([slot, page]) => h('tr', { 'aria-selected': slot === chosen ? 'true' : null, className: page ? '' : 'is-off', onclick: rowOpens(at('keys', slot)) }, h('td', {}, h('a', { className: 'bm-link', href: at('keys', slot), 'data-f': slot }, keyName(slot))), h('td', {}, page ? pageName(page) : '-'), h('td', {}, from(page) || '-'))))))),
+        h('div', {}, h('p', { className: 'bm-quiet' }, `${narrow.shown.length} of ${slots.length} keys. Soft key 4 always opens More.`), h('div', { className: 'sk-over' }, h('table', { className: 'bm-table' }, headings(['Key', 'Opens', 'From']),
+            h('tbody', {}, sorted(narrow.shown, { Key: ([slot]) => SLOTS.indexOf(slot), Opens: ([, page]) => page && pageName(page), From: ([, page]) => from(page) }).map(([slot, page]) => h('tr', { 'aria-selected': slot === chosen ? 'true' : null, className: page ? '' : 'is-off', onclick: rowOpens(at('keys', slot)) }, h('td', {}, h('a', { className: 'sk-name', href: at('keys', slot), 'data-f': slot }, keyName(slot))), h('td', {}, page ? pageName(page) : '-'), h('td', {}, from(page) || '-'))))))),
         chosen ? panel(keyName(chosen), at('keys'), keyPanel(chosen)) : (opened = null)) }
 }
 
@@ -801,7 +820,7 @@ function pluginOverview(plugin) {
     const remove = async () => {
         if (await sure(`Remove ${plugin.name}?`, 'Its settings, and anything it was keeping, go too. You’d have to add it again to get it back.', 'Remove it', 'Keep it') && await act(() => ask('/api/plugin/remove', { id: plugin.id }), `${plugin.name} removed`)) open('plugins')
     }
-    return [plugin.problem ? note('bad', `It stopped: ${plugin.problem}${/[.?!]$/.test(plugin.problem) ? '' : '.'} It’s tried again by itself. Everything else carries on.`) : plugin.on && plugin.alert ? note('warn', plugin.alert) : null,
+    return [plugin.problem ? note('bad', `${plugin.problem}${/[.?!]$/.test(plugin.problem) ? '' : '.'}${plugin.problem.startsWith('Not started') ? '' : ' Softkey tries it again by itself, and everything else carries on.'}`) : plugin.on && plugin.alert ? note('warn', plugin.alert) : null,
         group('', null, toggle('Use this plugin', plugin.on, (on, box) => act(() => ask('/api/plugin/switch', { id: plugin.id, on }), `${plugin.name} is ${on ? 'on' : 'off'}`).then(done => { if (!done) box.checked = !on; else { draw(); redrawSoon(plugin.id) } }), plugin.summary),
             facts([['State', dot(state), ' ', plugin.problem ? 'Stopped' : words], plugin.on && ['Opens with', plugin.pages.map(page => page.slot && keyName(page.slot)).filter(Boolean).join(', ') || 'Nothing yet'], ['Version', plugin.version || '-'], ['Made by', plugin.author || '-'], ['Came from', plugin.builtIn ? 'Softkey' : plugin.source || '-'], plugin.running && ['Memory', `${Math.round(plugin.memory / 1024)} KB of 1024`]])),
         shown, says(plugin),
@@ -820,7 +839,7 @@ function pluginSettings(plugin) {
         if (one.isSet) box.append(h('div', {}, link(`Clear ${one.label.toLowerCase()}`, async () => { if (await sure(`Clear ${one.label.toLowerCase()}?`, `${plugin.name} can’t use it until you type it again.`, 'Clear it', 'Keep it') && await act(() => ask('/api/plugin/settings', { id: plugin.id, values: { [one.key]: '' } }), 'Cleared')) { draw(); redrawSoon(plugin.id) } })))
         return box
     }
-    const slots = [['', 'Nothing'], ...Object.keys(all.keys).map(slot => [slot, `${keyName(slot)}${all.keys[slot] && !all.keys[slot].startsWith(`${plugin.id}/`) ? `, now ${pageName(all.keys[slot])}` : ''}`])]
+    const slots = [['', 'Nothing'], ...SLOTS.map(slot => [slot, `${keyName(slot)}${all.keys[slot] && !all.keys[slot].startsWith(`${plugin.id}/`) ? `, now ${pageName(all.keys[slot])}` : ''}`])]
     const save = () => act(async () => {
         const values = {}, keys = {}
         for (const [name, text] of Object.entries(draft)) if (name.startsWith('s:')) values[name.slice(2)] = text
@@ -879,15 +898,16 @@ function addPlugin() {
 }
 
 function review() {
-    const one = found
+    const one = found, other = plain('Choose another', () => { found = null; draw() })
+    const add = main('Add this plugin', { type: 'button', onclick: async event => {
+        event.target.disabled = true
+        const added = await act(() => ask('/api/plugin/add', { token: one.token }), `${one.name} added. It’s off for now.`)
+        found = null
+        if (added) open('plugins', added.id); else draw()
+    } })
     return [group(one.name, null, text(one.summary || 'It has no description.'), facts([['Version', one.version || '-'], ['Says it’s by', one.author || '-'], ['Came from', one.source], one.replaces && ['Replaces', one.replaces]])), says(one),
         note('info', 'It stays off until you turn it on. Only add plugins that you trust.'),
-        h('div', { className: 'bm-actions' }, plain('Choose another', () => { found = null; draw() }), main('Add this plugin', { type: 'button', onclick: async event => {
-            event.target.disabled = true
-            const added = await act(() => ask('/api/plugin/add', { token: one.token }), `${one.name} added. It’s off for now.`)
-            found = null
-            if (added) open('plugins', added.id); else draw()
-        } }))]
+        h('div', { className: 'bm-actions' }, phone.matches ? [add, other] : [other, add])]
 }
 
 function pluginsView() {
@@ -902,14 +922,14 @@ function pluginsView() {
         return { right: ['plus', 'Add a plugin', at('plugins', '+')], body: part(() => h('div', {}, group(`Comes with Softkey, ${basic.length}`, null, rows(basic)), added.length ? group(`Added by you, ${added.length}`, null, rows(added)) : null)), ready: () => every(10, async () => { await load(); freshen() }) }
     }
     const narrow = filters(many, [['Status', [['Working', one => one.on && !looks(one)], ['Needs a look', looks], ['Off', one => !one.on]]], ['Where from', [['Comes with Softkey', one => one.builtIn], ['Added by you', one => !one.builtIn]]]])
-    const table = () => h('tbody', {}, narrow.shown.map(({ id }) => many.find(one => one.id === id) && all.plugins.find(one => one.id === id)).filter(Boolean).map(one => {
+    const table = () => h('tbody', {}, sorted(narrow.shown.map(({ id }) => all.plugins.find(one => one.id === id)).filter(Boolean), { Name: one => one.name, State: one => pluginState(one)[1], 'Opens with': one => opens(one).length, Version: one => one.version, 'Added by': one => one.builtIn ? 'Softkey' : 'You', Memory: one => one.memory }).map(one => {
         const [state, words] = pluginState(one)
-        return h('tr', { 'aria-selected': one.id === chosen ? 'true' : null, className: one.on ? '' : 'is-off', onclick: rowOpens(at('plugins', one.id)) }, h('td', { className: 'dotc' }, dot(state)), h('td', {}, h('a', { className: 'bm-link sk-clip', style: 'display:inline-block;max-width:220px;vertical-align:bottom', href: at('plugins', one.id), 'data-f': one.id, title: one.name }, one.name)), h('td', {}, h('span', { className: 'sk-clip', style: 'display:inline-block;max-width:240px;vertical-align:bottom', title: words }, words)),
+        return h('tr', { 'aria-selected': one.id === chosen ? 'true' : null, className: one.on ? '' : 'is-off', onclick: rowOpens(at('plugins', one.id)) }, h('td', { className: 'dotc' }, dot(state)), h('td', {}, h('a', { className: 'sk-name sk-clip', style: 'display:inline-block;max-width:220px;vertical-align:bottom', href: at('plugins', one.id), 'data-f': one.id, title: one.name }, one.name)), h('td', {}, h('span', { className: 'sk-clip', style: 'display:inline-block;max-width:240px;vertical-align:bottom', title: words }, words)),
             h('td', {}, opens(one).length > 2 ? h('span', { title: opens(one).join(', ') }, several(opens(one).length, 'key')) : opens(one).join(', ') || '-'), h('td', {}, one.version || '-'), h('td', {}, one.builtIn ? 'Softkey' : 'You'), h('td', { className: 'num' }, one.running ? `${Math.round(one.memory / 1024)} KB` : '-'))
     }))
     every(10, async () => { await load(); freshen() })
     return { body: h('div', { className: 'sk-list' }, h('div', { className: 'bm-filter' }, h('h1', { className: 'bm-title' }, 'Plugins'), h('a', { className: 'bm-btn is-line is-wide', href: at('plugins', '+'), 'data-f': '+' }, icon('plus'), 'Add a plugin'), ...narrow.column),
-        h('div', {}, h('p', { className: 'bm-quiet' }, `${narrow.shown.length} of ${several(many.length, 'plugin')}. Eight can be on at once.`), narrow.shown.length ? h('div', { className: 'sk-over' }, h('table', { className: 'bm-table' }, h('thead', {}, h('tr', {}, h('th', { className: 'dotc' }, h('span', { className: 'sk-heard' }, 'State')), ['Name', 'State', 'Opens with', 'Version', 'Added by'].map(one => h('th', { scope: 'col' }, one)), h('th', { scope: 'col', className: 'num' }, 'Memory'))), part(table))) : empty('No plugins match', 'Nothing fits all the filters on the left.', plain('Clear filters', () => { narrowed.plugins = {}; draw() }))),
+        h('div', {}, h('p', { className: 'bm-quiet' }, `${narrow.shown.length} of ${several(many.length, 'plugin')}. Eight can be on at once.`), narrow.shown.length ? h('div', { className: 'sk-over' }, h('table', { className: 'bm-table' }, headings(['Name', 'State', 'Opens with', 'Version', 'Added by', 'Memory'], true, ['Memory']), part(table))) : empty('No plugins match', 'Nothing fits all the filters on the left.', plain('Clear filters', () => { narrowed.plugins = {}; draw() }))),
         plugin ? panel(plugin.name, at('plugins'), pluginBody(plugin)) : adding ? panel('Add a plugin', at('plugins'), addPlugin()) : (opened = null)) }
 }
 
@@ -925,8 +945,8 @@ function activityView() {
     const now = () => narrow.shown.map(one => events.events[list.indexOf(one)] ?? one)
     if (phone.matches) return { back: at('home'), below: h('div', { className: 'bm-label' }, `${narrow.shown.length} of ${list.length}`), body: [phoneFilters(narrow), h('div', { className: 'bm-inset' }, narrow.shown.length ? part(() => h('div', {}, now().map(one => h('div', { className: 'bm-story sk-long' }, h('span', {}, dot(one.state), ' ', one.text, times(one)), h('small', {}, `${one.from || KINDS.find(([, kind]) => kind === one.kind)[2]}, `, ago(one.ago)))))) : none()), h('p', { className: 'sk-below' }, kept)] }
     return { body: h('div', { className: 'sk-list' }, h('div', { className: 'bm-filter' }, h('h1', { className: 'bm-title' }, 'Activity'), ...narrow.column), h('div', {}, h('p', { className: 'bm-quiet' }, `${narrow.shown.length} of ${list.length}. ${kept}`),
-        narrow.shown.length ? h('div', { className: 'sk-over' }, h('table', { className: 'bm-table' }, h('thead', {}, h('tr', {}, h('th', { className: 'dotc' }, h('span', { className: 'sk-heard' }, 'State')), ['What happened', 'From', 'Kind', 'When'].map(one => h('th', { scope: 'col' }, one)))),
-            part(() => h('tbody', {}, now().map(one => h('tr', {}, h('td', { className: 'dotc' }, dot(one.state), h('span', { className: 'sk-heard' }, { bad: 'Failed', warn: 'Needs a look', good: 'Working' }[one.state] ?? '')), h('td', { style: 'white-space:normal;overflow-wrap:anywhere;color:var(--bm-text-1)' }, one.text, times(one)), h('td', {}, one.from || 'Softkey'), h('td', {}, KINDS.find(([, kind]) => kind === one.kind)[2]), h('td', {}, ago(one.ago)))))))) : none())) }
+        narrow.shown.length ? h('div', { className: 'sk-over' }, h('table', { className: 'bm-table' }, headings(['What happened', 'From', 'Kind', 'When'], true),
+            part(() => h('tbody', {}, sorted(now(), { 'What happened': one => one.text, From: one => one.from || 'Softkey', Kind: one => one.kind, When: one => one.ago }).map(one => h('tr', {}, h('td', { className: 'dotc' }, dot(one.state), h('span', { className: 'sk-heard' }, { bad: 'Failed', warn: 'Needs a look', good: 'Working' }[one.state] ?? '')), h('td', { style: 'white-space:normal;overflow-wrap:anywhere;color:var(--bm-text-1)' }, one.text, times(one)), h('td', {}, one.from || 'Softkey'), h('td', {}, KINDS.find(([, kind]) => kind === one.kind)[2]), h('td', {}, ago(one.ago)))))))) : none())) }
 }
 
 // Settings
@@ -1080,6 +1100,7 @@ function updates() {
 function settingsView() {
     const subject = SUBJECTS[chosen], list = Object.entries(SUBJECTS)
     if (phone.matches) {
+        pageTitle = subject?.[0] ?? ''
         if (subject) return { title: subject[0], back: at('settings'), body: subject[2]() }
         const value = { general: all.name, time: all.clock, network: { wired: 'Cable', wifi: all.network.wifi, none: 'Not connected' }[all.network.kind], pad: padWords(), updates: all.version, systems: all.apiKeys.length ? several(all.apiKeys.length, 'key') : '', about: '' }
         return { body: [group('', null, list.map(([id, [name, drawing]]) => h('a', { className: 'bm-insetrow is-more', href: at('settings', id), 'data-f': id }, icon(drawing), h('span', {}, name), h('span', { className: 'v' }, value[id] ?? '')))), group('', null, actions(['Sign out', signOut]))] }

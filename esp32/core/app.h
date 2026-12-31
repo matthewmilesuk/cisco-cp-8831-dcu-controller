@@ -146,6 +146,7 @@ private:
     void save_store(Plugin &plugin);
     void tick();
     void watch_network(int64_t now);                    // for the website's graph, and its list of what happened
+    void list_network_changes(int64_t now);
     void note_version();
     void wake();
     void go(Route route);
@@ -180,8 +181,8 @@ private:
     int64_t last_use_ = 0, refreshed_ = 0, code_until_ = 0, flash_until_ = 0, answer_until_ = 0;
     bool is_dim_ = false, pad_ = false, offered_wifi_ = false, stopping_ = false;
     Network::Kind was_on_ = Network::Offline;           // when watch_network() last looked
-    bool was_trying_ = false, was_lost_ = false;
-    int had_worked_ = 0;
+    Network::Kind lost_ = Network::Offline;             // which way on has gone, or Offline for neither
+    int had_tried_ = 0, had_worked_ = 0;
     int64_t settling_until_ = 0;
     int crashes_;                                       // after three, plugins that aren't basics aren't started. After six, added ones aren't even read.
 

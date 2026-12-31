@@ -169,21 +169,25 @@ void App::tick() {
     if (dim_after && !is_dim_ && now - last_use_ > dim_after) is_dim_ = true;
 }
 
-/// Being offline for a moment is normal while someone changes the Wi-Fi, so that isn't called losing it
 void App::watch_network(int64_t now) {
+    list_network_changes(now);
     auto kind = network_.kind();
     auto signal = kind == Network::Wireless ? machine_.signal() : std::nullopt;
-    auto link = kind == Network::Wired ? History::Cable : kind == Network::Offline ? (was_lost_ ? History::Lost : History::None) :
+    auto link = kind == Network::Wired ? History::Cable : kind == Network::Offline ? (lost_ != Network::Offline ? History::Lost : History::None) :
                 signal && WifiPlace{"", *signal, false, ""}.strength() == 0 ? History::Weak : History::Good;
     history_.reading(now, machine_.temperature(), link);
+}
 
+/// Being offline for a moment is normal while someone changes the Wi-Fi, so that isn't called losing it
+void App::list_network_changes(int64_t now) {
+    auto kind = network_.kind();
     auto say = [&](History::State state, const char *text) { history_.event(now, History::Connection, state, text); };
-    if (network_.is_trying()) { was_trying_ = true; return; }
-    if (std::exchange(was_trying_, false)) {
+    if (network_.is_trying()) return;
+    if (std::exchange(had_tried_, network_.trials()) != network_.trials()) {
         if (network_.successes() != had_worked_) {
             say(History::Working, kind == Network::Wired ? "New Wi-Fi saved, for when the cable is out" : "Joined new Wi-Fi");
             was_on_ = kind;
-            was_lost_ = false;
+            lost_ = Network::Offline;
         } else {
             if (!network_.trial_problem().empty()) say(History::Look, "The new Wi-Fi didn't work");
             settling_until_ = now + 30 * SECOND;       // it goes back to the one before
@@ -192,11 +196,11 @@ void App::watch_network(int64_t now) {
     }
     if (kind == was_on_ || (kind == Network::Offline && now < settling_until_)) return;
     if (kind == Network::Wired) say(History::Working, "Network cable connected");
-    else if (kind == Network::Wireless) say(History::Working, was_lost_ ? "Joined Wi-Fi again" : was_on_ == Network::Wired ? "Network cable unplugged. Now on Wi-Fi" : "Joined Wi-Fi");
+    else if (kind == Network::Wireless) say(History::Working, lost_ == Network::Wireless ? "Joined Wi-Fi again" : was_on_ == Network::Wired ? "Network cable unplugged. Now on Wi-Fi" : "Joined Wi-Fi");
     else if (was_on_ == Network::Wired) say(History::Failed, "Network cable unplugged");
     else if (network_.wifi_name().empty()) say(History::Plain, "Wi-Fi forgotten");
     else say(History::Failed, "Lost Wi-Fi");
-    was_lost_ = kind == Network::Offline && !(was_on_ == Network::Wireless && network_.wifi_name().empty());
+    lost_ = kind == Network::Offline && (was_on_ == Network::Wired || !network_.wifi_name().empty()) ? was_on_ : Network::Offline;
     was_on_ = kind;
 }
 
@@ -435,7 +439,7 @@ void App::hear(const std::string &id, int run_number, const Json &message) {
         say(why);
         halt(*from);
         from->problem = split(why, '\n')[0];
-        history_.event(now, History::Plugins, History::Failed, "Stopped: " + clean_utf8(from->problem), from->manifest.name);
+        history_.event(now, History::Plugins, History::Failed, (starts_with(from->problem, "Stopped") ? "" : "Stopped: ") + clean_utf8(from->problem), from->manifest.name);
         from->retry_at = now + std::min(RESTART_AFTER << std::min(from->failures++, 6), 3600 * SECOND);
     }
 }
