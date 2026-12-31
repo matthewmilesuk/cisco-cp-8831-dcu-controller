@@ -410,8 +410,9 @@ async function signOut() { await ask('/api/logout', {}).catch(() => {}); start()
 /// Ask before something that can't be undone. The buttons say what they do.
 const sure = (title, text, yes, no, solid = 'is-bad is-solid') => new Promise(done => {
     let answer = false
-    const go = h('button', { type: 'button', className: `bm-btn ${solid}`, onclick: () => { answer = true; box.close() } }, yes), stay = h('button', { type: 'button', className: 'bm-btn', onclick: () => box.close() }, no)
-    const box = h('dialog', { className: 'bm-modal', 'aria-labelledby': 'asked', onclose: () => { box.remove(); done(answer) } }, h('h2', { className: 'bm-h', id: 'asked' }, title), h('p', { className: 'sk-long' }, text), h('div', { className: 'bm-actions' }, phone.matches ? [go, stay] : [stay, go]))
+    const go = h('button', { type: 'button', className: `bm-btn ${solid}`, onclick: () => { answer = true; finish() } }, yes), stay = h('button', { type: 'button', className: 'bm-btn', onclick: () => finish() }, no)
+    const finish = () => { box.close(); box.remove(); done(answer) }      // at once, as the browser is slow to say that it closed
+    const box = h('dialog', { className: 'bm-modal', 'aria-labelledby': 'asked', onclose: () => finish() }, h('h2', { className: 'bm-h', id: 'asked' }, title), h('p', { className: 'sk-long' }, text), h('div', { className: 'bm-actions' }, phone.matches ? [go, stay] : [stay, go]))
     document.body.append(box)
     box.showModal()
     stay.focus()
