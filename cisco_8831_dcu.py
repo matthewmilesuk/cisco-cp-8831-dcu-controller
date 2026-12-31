@@ -320,7 +320,9 @@ class CiscoDCU:
         self.is_sleeping = False
         
         self._connect()
+        # Flush before anything else reads, or old keypresses reach the program
         self._flush_input_buffer()
+        self.keypress = KeypressListener(self.ep_in, debug=self.debug_mode)
         self._startup_sequence()
     
     def debug(self, enable=True):
@@ -463,7 +465,6 @@ class CiscoDCU:
         # Initialize sub-objects with debug mode
         self.lcd = LCDDisplay(self.ep_out, self.ep_in, debug=self.debug_mode)
         self.led = LEDControl(self.ep_out, debug=self.debug_mode)
-        self.keypress = KeypressListener(self.ep_in, debug=self.debug_mode)
     
     def _flush_input_buffer(self):
         """Clear any buffered keypresses from before connection"""
