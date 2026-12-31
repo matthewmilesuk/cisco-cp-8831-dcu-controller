@@ -27,7 +27,7 @@ V01, V02 and V03 units are on their way. For each one:
 - [ ] Try it for real on a server and a Raspberry Pi
 - [ ] Confirm steps for anything disruptive, such as restarting a service
 - [ ] A proper package for Debian and Raspberry Pi OS
-- [ ] More health checks, such as ZFS pools and temperatures
+- [x] More health checks: ZFS pools, software RAID and temperatures
 - [ ] Settings from another computer, without editing a file
 
 ## Next: more for the Mac app

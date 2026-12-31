@@ -214,6 +214,139 @@ class HealthTest(unittest.TestCase):
         self.assertTrue(found['name'] and found['address'] and found['remark'])
         self.assertIsInstance(found['problems'], list)
 
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        for name, value in {'MDSTAT': self.folder / 'mdstat', 'ZFS_POOLS': self.folder / 'zfs', 'SENSORS': self.folder / 'hwmon', '_too_hot': {}}.items():
+            self.addCleanup(setattr, health, name, getattr(health, name))
+            setattr(health, name, value)
+        (self.folder / 'bin').mkdir()
+        self.addCleanup(os.environ.__setitem__, 'PATH', os.environ['PATH'])
+        os.environ['PATH'] = f'{self.folder}/bin:{os.environ["PATH"]}'
+
+    def write(self, name, text):
+        path = self.folder / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        return path
+
+    def command(self, name, script):
+        self.write(f'bin/{name}', f'#!/bin/sh\n{script}\n').chmod(0o755)
+
+    def test_silent_where_there_is_nothing_to_check(self):
+        self.command('zpool', 'echo asked > "$0.asked"')
+        for look in (health.unhealthy_pools, health.degraded_raid, health.high_temperatures):
+            self.assertEqual(list(look()), [])
+        self.assertFalse((self.folder / 'bin/zpool.asked').exists(), 'zpool should not run without ZFS')
+        # ZFS but no pools, RAID but no arrays, sensors but no temperatures
+        (self.folder / 'zfs').mkdir()
+        self.write('mdstat', 'Personalities : \nunused devices: <none>\n')
+        self.write('hwmon/hwmon0/name', 'ups\n')
+        for look in (health.unhealthy_pools, health.degraded_raid, health.high_temperatures):
+            self.assertEqual(list(look()), [])
+
+    def test_zfs_from_the_kernel(self):
+        """As in the service, where zpool is not allowed to ask"""
+        self.command('zpool', 'echo "Permission denied the ZFS utilities must be run as root." >&2; exit 1')
+        self.write('zfs/tank/state', 'ONLINE\n')
+        self.write('zfs/backup/state', 'ONLINE\n')
+        self.assertEqual(list(health.unhealthy_pools()), [])
+        self.write('zfs/tank/state', 'DEGRADED\n')
+        self.write('zfs/backup/state', 'SUSPENDED\n')
+        self.assertEqual(list(health.unhealthy_pools()), ['Pool backup is suspended', 'Pool tank is degraded'])
+
+    def test_zfs_from_zpool(self):
+        self.write('zfs/tank/state', 'ONLINE\n')
+        self.command('zpool', '[ "$*" = "status -x" ] && echo "all pools are healthy"')
+        self.assertEqual(list(health.unhealthy_pools()), [])
+        self.command('zpool', """cat <<'END'
+  pool: tank
+ state: ONLINE
+status: One or more devices has experienced an unrecoverable error.
+config:
+
+\tNAME        STATE     READ WRITE CKSUM
+\ttank        ONLINE       0     0     0
+\t  sda       ONLINE       0     0     4
+
+errors: No known data errors
+
+  pool: old
+ state: FAULTED
+END""")
+        self.assertEqual(list(health.unhealthy_pools()), ['Pool tank has errors', 'Pool old is faulted'])
+
+    def test_raid(self):
+        self.write('mdstat', """Personalities : [raid1] [raid6] [raid5] [raid4]
+md0 : active raid1 sdb1[1] sda1[0]
+      1046528 blocks super 1.2 [2/2] [UU]
+      bitmap: 0/8 pages [0KB], 65536KB chunk
+
+md1 : active raid1 sdb2[1](F) sda2[0]
+      1046528 blocks super 1.2 [2/1] [U_]
+      bitmap: 1/8 pages [4KB], 65536KB chunk
+
+md2 : active raid5 sde1[4] sdd1[1] sdc1[0]
+      20953088 blocks super 1.2 level 5, 512k chunk, algorithm 2 [3/2] [UU_]
+      [==>..................]  recovery = 12.6% (1331200/10476544) finish=0.8min speed=190171K/sec
+
+md3 : active raid1 sdg1[1] sdf1[0]
+      1046528 blocks super 1.2 [2/2] [UU]
+      [=>...................]  check =  8.0% (84000/1046528) finish=0.1min speed=84000K/sec
+
+md4 : active raid0 sdh1[1] sdi1[0]
+      2093056 blocks super 1.2 512k chunks
+
+md5 : inactive sdj1[0](S)
+      1046528 blocks super 1.2
+
+md127 : inactive sdk[0](S)
+      5201 blocks super external:imsm
+
+unused devices: <none>
+""")
+        self.assertEqual(list(health.degraded_raid()), ['RAID md1 is missing a disk', 'RAID md2 is rebuilding', 'RAID md5 is not working'])
+
+    def sensor(self, number, kind, now, **limits):
+        self.write(f'hwmon/hwmon{number}/name', kind + '\n')
+        for name, value in {'input': now, **limits}.items():
+            self.write(f'hwmon/hwmon{number}/temp1_{name}', f'{value}\n')
+
+    def look_twice(self):
+        list(health.high_temperatures())
+        return list(health.high_temperatures())
+
+    def test_temperatures(self):
+        self.sensor(0, 'coretemp', 94_000, max=80_000, crit=100_000)        # busy, but as designed
+        self.sensor(1, 'nvme', 60_000, max=81_850, crit=84_850)
+        self.sensor(2, 'nct6775', 118_000, max=80_000)                      # nothing connected
+        self.sensor(3, 'jc42', 127_000, max=80_000)                         # nonsense
+        self.sensor(4, 'mystery', 99_000)                                   # no limit to go by
+        self.sensor(5, 'jc42', 50_000, max=0, crit=0)
+        self.sensor(6, 'jc42', 'oops', max=50_000)
+        self.assertEqual(self.look_twice(), [])
+        self.sensor(0, 'coretemp', 96_000, max=80_000, crit=100_000)
+        self.sensor(1, 'nvme', 80_000, max=81_850, crit=84_850)
+        self.write('hwmon/nvme3/x', '')
+        (self.folder / 'hwmon/hwmon1/device').symlink_to('../nvme3')
+        self.sensor(7, 'drivetemp', 61_000, max=60_000)
+        self.write('hwmon/hwmon7/device/block/sdb/size', '')
+        self.sensor(8, 'cpu_thermal', 81_000, crit=110_000)                 # a Raspberry Pi
+        self.assertEqual(self.look_twice(), ['Disk nvme3 is too hot', 'Disk sdb is too hot', 'Processor is too hot'])
+
+    def test_a_moment_of_heat_is_not_news(self):
+        def at(now):
+            self.sensor(0, 'nvme', now, crit=85_000)
+            return bool(list(health.high_temperatures()))
+        self.assertEqual([at(t) for t in (81_000, 70_000, 81_000, 81_000, 78_000, 76_000, 78_000)],
+                         [False, False, False, True, True, False, False])
+
+    def test_one_broken_check_does_not_stop_the_others(self):
+        self.write('zfs/tank/state', 'DEGRADED\n')
+        self.folder.joinpath('mdstat').mkdir()      # cannot be read
+        self.assertIn('Pool tank is degraded', health.check()['problems'])
+
 
 if __name__ == '__main__':
     unittest.main()
