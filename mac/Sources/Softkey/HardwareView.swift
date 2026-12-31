@@ -45,7 +45,7 @@ struct HardwareView: View {
                         }
                         Button("Show a Picture…") { choosing = true }
                         Slider(value: Binding { Double(pad.look.contrast) } set: { model.setContrast(Int($0.rounded())) }, in: 1...30) { Text("Contrast") }
-                        Toggle("Backlight", isOn: $pad.look.backlight)
+                        Toggle("Backlight", isOn: Binding { pad.look.backlight } set: { model.setBacklight($0) })
                     }
                     Section {
                         Picker("Colour Sent", selection: $pad.look.light) {
@@ -54,7 +54,7 @@ struct HardwareView: View {
                             Text("00 ff 00").tag(Light.second)
                             Text("00 00 ff").tag(Light.third)
                         }
-                    } header: { Text("Key Lights") } footer: { Text("Which of these is red isn’t settled yet. A real unit will show it.") }
+                    } header: { Text("Key Lights") } footer: { Text("Which of these is red isn’t settled yet. A real unit will show it. The mute key can only be red.") }
                 }.formStyle(.grouped).scrollContentBackground(.hidden).frame(width: 310).background(.background.secondary)
             }.frame(minHeight: 400, idealHeight: 580)
             Table(shown, selection: $picked) {

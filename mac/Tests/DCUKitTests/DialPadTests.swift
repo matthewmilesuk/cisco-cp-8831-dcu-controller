@@ -3,7 +3,7 @@ import Testing
 @testable import DCUKit
 
 @MainActor func wait(_ what: String, until done: () -> Bool) async throws {
-    for _ in 0..<500 { if done() { return }; try await Task.sleep(for: .milliseconds(10)) }
+    for _ in 0..<1200 { if done() { return }; try await Task.sleep(for: .milliseconds(10)) }
     Issue.record("Gave up waiting: \(what)")
 }
 
@@ -44,6 +44,30 @@ import Testing
         }
         try await wait("the last screen") { unit.current.glass == pad.look.screen }
         #expect(unit.current.rowsReceived < 300 * 2 + 162)
+    }
+
+    @Test func finishingWaitsForTheUnit() throws {
+        let pad = DialPad(), unit = SimulatedDCU()
+        pad.connect(unit)
+        pad.look.screen = try pattern()
+        pad.look.backlight = false
+        pad.finish()
+        #expect(unit.current.glass == pad.look.screen && !unit.current.backlight)
+    }
+
+    @Test func theScreenComesBackAfterSleep() async throws {
+        let pad = DialPad(), unit = SimulatedDCU()
+        pad.connect(unit)
+        pad.look.screen = try pattern()
+        try await wait("the screen") { unit.current.glass == pad.look.screen }
+        pad.look.backlight = false      // still on its way when the rest happens
+        pad.look.screen = Bitmap()
+        pad.finish()
+        #expect(unit.current.glass == Bitmap())
+        pad.look.screen = try pattern()
+        pad.look.backlight = true
+        pad.resend()
+        try await wait("the screen again") { unit.current.glass == pad.look.screen && unit.current.backlight }
     }
 
     @Test func keysArriveOnce() async throws {
@@ -89,6 +113,39 @@ extension DialPadTests {
         #expect(plugin.log.isEmpty)
         plugin.stop()
         #expect(plugin.status == .off)
+    }
+
+    @Test func theClock() async throws {
+        let plugin = try Plugin(folder: repository.appending(path: "mac/Plugins/clock"), isBuiltIn: true)
+        var rang = false
+        plugin.onAlert = { rang = rang || $0 }
+        plugin.start(settings: ["cities": "London = Europe/London\nMars = Not/Real"])
+        try await wait("every page") { plugin.pages.count == 4 }
+        #expect(plugin.pages["world"]?.lines?.first?.hasSuffix("London") == true)
+        #expect(plugin.pages["world"]?.lines?.last == "unknown time zone   Mars")
+        for key in ["1", "3", "0"] { plugin.press(key, on: "timer") }
+        try await wait("typing") { plugin.pages["timer"]?.big == "1:30" }
+        plugin.press("soft3", on: "timer")
+        plugin.press("1", on: "timer")
+        plugin.press("soft2", on: "timer")
+        try await wait("the bell") { plugin.alert == "Time’s up" && rang }
+        plugin.press("5", on: "timer")
+        try await wait("quiet") { plugin.alert == nil }
+        #expect(plugin.log.isEmpty)
+        plugin.stop()
+    }
+
+    @Test func servers() async throws {
+        let plugin = try Plugin(folder: repository.appending(path: "mac/Extras/servers"), isBuiltIn: false)
+        plugin.start(settings: ["servers": "This one = 127.0.0.1\nGone = 127.0.0.1:9\nOdd = -x;ls", "every": "30 seconds", "tell": "true"])
+        try await wait("the news") { plugin.alert == "2 servers down" }
+        plugin.refresh("all")
+        try await wait("the tiles") { plugin.pages["all"]?.tiles?.map(\.state) == [.ok, .bad, .bad] }
+        plugin.press("2", on: "all")
+        try await wait("one server") { plugin.pages["all"]?.title == "Gone" && plugin.pages["all"]?.big == "Down" }
+        #expect(plugin.log.isEmpty)
+        plugin.stop()
+        #expect(plugin.alert == nil)
     }
 
     @Test func aBrokenPluginOnlyStopsItself() async throws {

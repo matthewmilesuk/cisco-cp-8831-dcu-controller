@@ -4,7 +4,7 @@
 #   scripts/build.sh debug    a debug app only
 set -e
 cd "${0:h}/.."
-version=0.1.0
+version=0.2.0
 kind=release; [[ $1 == debug ]] && kind=debug
 
 swift build -c $kind --arch arm64 --product Softkey
@@ -12,6 +12,7 @@ out=build; app=$out/Softkey.app
 mkdir -p $app/Contents/MacOS $app/Contents/Resources
 cp $(swift build -c $kind --arch arm64 --show-bin-path)/Softkey $app/Contents/MacOS/Softkey
 ditto Plugins $app/Contents/Resources/Plugins
+ditto Extras $app/Contents/Resources/Extras
 
 set=$out/Softkey.iconset
 if [[ ! -f $app/Contents/Resources/Softkey.icns ]]; then
@@ -37,6 +38,7 @@ cat > $app/Contents/Info.plist <<PLIST
     <key>CFBundleVersion</key><string>1</string>
     <key>LSMinimumSystemVersion</key><string>26.0</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
+    <key>NSLocalNetworkUsageDescription</key><string>Plugins you turn on, such as Servers, can check devices on your network.</string>
     <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST

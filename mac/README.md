@@ -1,6 +1,8 @@
 # Softkey for Mac
 Turns the 8831 dial pad into a screen and keypad for your Mac. What it shows comes from plugins, and [anyone can write one](PLUGINS.md).
 
+Out of the box you get a clock, world clock, timer, stopwatch, your Mac's address and how busy it is. The volume and mute keys work from any page. Everything else is a plugin, and all of them can be turned off.
+
 It needs an Apple silicon Mac with macOS 26 or later. It never asks for admin rights: macOS lets ordinary apps use this kind of USB device.
 
 **Not yet tried with a real dial pad.** So far it has only been tested with a pretend one that follows the notes in `protocol/`. You can use the pretend one too, from the Dial Pad menu.
@@ -24,7 +26,8 @@ scripts/test.sh
 | :--- | :--- |
 | `Sources/DCUKit` | The dial pad itself: USB, packets, drawing, and running plugins. No windows. |
 | `Sources/Softkey` | The app |
-| `Plugins` | Plugins that come with the app |
+| `Plugins` | The basics. They come with the app and start switched on. |
+| `Extras` | Optional ones. They come with the app and start switched off. |
 | `../protocol/vectors` | The exact bytes to expect, shared with the Python driver's tests |
 
 ## What it keeps, and where
@@ -32,9 +35,15 @@ scripts/test.sh
 - Plugins you add: `~/Library/Application Support/Softkey/Plugins`
 - Passwords and API keys: your login keychain, never in a file
 
+## Good to know
+- **Volume and microphone:** these are the Mac's own, so they apply to every app. A few outputs (many monitors) have no volume to change, and a few microphones can't be muted. The app says so rather than pretending. If you quit while muted, the microphone stays muted.
+- **Locked or asleep:** the backlight goes off, your pages are hidden and only volume and mute work.
+- **In the dark:** the first key press only turns the light on.
+- **Local network:** macOS may ask to allow this when you turn on a plugin like Servers. If you say no, everything looks down. Change it in System Settings > Privacy & Security > Local Network.
+
 ## Still to find out from a real unit
 - Whether macOS lets the app open the unit, and whether a V02 has the same USB ID. If not, Hardware > Not Finding It? lets you pick it by hand.
-- Which byte is red for the key lights
+- Which byte is red for the key lights. The mute key can only be red, so it's sent both. The call key may light up purple until this is settled.
 - How it copes with being unplugged for real
 
 The app has no way to change the unit's firmware, on purpose.

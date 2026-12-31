@@ -1,0 +1,19 @@
+{
+  "id": "clock",
+  "name": "Clock",
+  "summary": "Clock, timer, stopwatch and world clock",
+  "version": "1.0",
+  "author": "Softkey",
+  "symbol": "clock",
+  "run": ["sh", "plugin.sh"],
+  "pages": [
+    { "id": "clock", "name": "Clock", "refresh": 1 },
+    { "id": "timer", "name": "Timer", "refresh": 1 },
+    { "id": "stopwatch", "name": "Stopwatch", "refresh": 1 },
+    { "id": "world", "name": "World Clock", "refresh": 5 }
+  ],
+  "settings": [
+    { "key": "cities", "label": "World Clock", "kind": "lines", "initial": "London = Europe/London\nNew York = America/New_York\nTokyo = Asia/Tokyo", "hint": "Up to four, one to a line: a name, then its time zone." }
+  ],
+  "uses": ["Nothing outside the app"]
+}

@@ -9,7 +9,8 @@ struct PagesView: View {
         Binding {
             switch model.route { case .home: "home"; case .more: "more"; case .page(let page): page.rawValue }
         } set: { chosen in
-            switch chosen { case "home": model.go(.home); case "more": model.go(.more); case let id?: model.go(.page(PageID(rawValue: id))); case nil: break }
+            // After the list has finished with the click, as this changes what is in it
+            Task { switch chosen { case "home": model.go(.home); case "more": model.go(.more); case let id?: model.go(.page(PageID(rawValue: id))); case nil: break } }
         }
     }
 
@@ -34,7 +35,7 @@ struct PagesView: View {
         .navigationSubtitle(subtitle)
         .toolbar {
             ToolbarItemGroup {
-                Button("Backlight", systemImage: model.pad.look.backlight ? "sun.max.fill" : "sun.max") { model.pad.look.backlight.toggle() }
+                Button("Backlight", systemImage: model.pad.look.backlight ? "sun.max.fill" : "sun.max") { model.setBacklight(!model.pad.look.backlight) }
                     .help("Turn the backlight on or off")
             }
             ToolbarSpacer(.fixed)
@@ -139,6 +140,17 @@ struct SettingField: View {
             Picker(setting.label, selection: Binding { model.setting(setting, of: plugin) } set: { model.change(setting, of: plugin, to: $0) }) {
                 ForEach(setting.options ?? [], id: \.self) { Text($0) }
             }
+        case .lines:
+            VStack(alignment: .leading, spacing: 6) {
+                Text(setting.label)
+                TextEditor(text: $text).font(.body).scrollContentBackground(.hidden).frame(height: 96).padding(6)
+                    .background(.background.secondary, in: .rect(cornerRadius: 8)).overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
+                    .focused($editing).accessibilityLabel(setting.label)
+                if let hint = setting.hint { Text(hint).font(.callout).foregroundStyle(.secondary) }
+            }
+            .onAppear { text = model.setting(setting, of: plugin) }
+            .onDisappear(perform: save)
+            .onChange(of: editing) { if !editing { save() } }
         case .text, .secret:
             Group {
                 if setting.kind == .secret { SecureField(setting.label, text: $text, prompt: Text("Kept in your keychain")) } else { TextField(setting.label, text: $text) }

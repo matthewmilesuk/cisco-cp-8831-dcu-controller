@@ -21,12 +21,27 @@ enum Slot: Hashable {
 }
 
 private struct Saved: Codable {
-    var slots: [String: PageID] = ["soft1": PageID("this-computer", "address"), "soft2": PageID("this-computer", "load")]
+    var slots = ["soft1": PageID("clock", "timer"), "soft2": PageID("this-computer", "address"), "soft3": PageID("this-computer", "load"),
+                 "1": PageID("clock", "clock"), "2": PageID("clock", "world"), "3": PageID("clock", "stopwatch")]
     var off: Set<String> = []       // built-in plugins you turned off
     var on: Set<String> = []        // other plugins you turned on
     var settings: [String: [String: String]] = [:]
     var contrast = 15
     var extraIDs: [[Int]] = []
+    var dimAfter = 15               // minutes, 0 for never
+    var clock = AppModel.ClockStyle.system
+    var volumeKeys = true
+    var muteKey = true
+
+    init() {}
+    /// Anything missing keeps its usual value, so settings survive an update
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func read<T: Decodable>(_ key: CodingKeys, _ value: inout T) throws { value = try c.decodeIfPresent(T.self, forKey: key) ?? value }
+        try read(.slots, &slots); try read(.off, &off); try read(.on, &on); try read(.settings, &settings)
+        try read(.contrast, &contrast); try read(.extraIDs, &extraIDs); try read(.dimAfter, &dimAfter)
+        try read(.clock, &clock); try read(.volumeKeys, &volumeKeys); try read(.muteKey, &muteKey)
+    }
 }
 
 @MainActor @Observable
@@ -34,9 +49,11 @@ final class AppModel {
     static let shared = AppModel()
 
     enum Route: Equatable { case home, more, page(PageID) }
+    enum ClockStyle: String, Codable { case system, h24, h12 }
     enum Unit: Equatable { case missing, pretend, real, refused(String) }
 
     let pad = DialPad()
+    let sound = Sound()
     private(set) var plugins: [Plugin] = []
     private(set) var problems: [String] = []
     private(set) var route = Route.home
@@ -52,7 +69,12 @@ final class AppModel {
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var refreshed: [PageID: Date] = [:]
 
+    #if DEBUG
+    /// Design pictures are taken with settings of their own, so yours are left alone
+    static let folder = CommandLine.arguments.contains("--snapshots") ? URL.temporaryDirectory.appending(path: "softkey-pictures-\(UUID().uuidString)") : URL.applicationSupportDirectory.appending(path: "Softkey")
+    #else
     static let folder = URL.applicationSupportDirectory.appending(path: "Softkey")
+    #endif
     static let pluginFolder = folder.appending(path: "Plugins")
     private static let file = folder.appending(path: "settings.json")
 
@@ -62,8 +84,10 @@ final class AppModel {
         pad.onPress = { [weak self] in self?.pressed($0) }
         pad.onDisconnect = { [weak self] _ in self?.unit = .missing; self?.findUnit() }
         watcher = USBWatcher { [weak self] in self?.findUnit() }
+        watchTheMac()
         loadPlugins()
         findUnit()
+        showMic()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in Task { @MainActor in self?.tick() } }
         redraw()
     }
@@ -90,6 +114,7 @@ final class AppModel {
             guard let found = try USB.open(ids: ids) else { return unit = .missing }
             pad.connect(found)
             unit = .real
+            wake()
         } catch { unit = .refused(error.localizedDescription) }
     }
 
@@ -106,6 +131,125 @@ final class AppModel {
         save()
     }
 
+    // MARK: Light, sleep and lock
+
+    /// What you chose. The light itself may be off for another reason.
+    private(set) var wantsBacklight = true
+    private(set) var isDim = false
+    private(set) var isAsleep = false
+    private(set) var isLocked = false
+    @ObservationIgnored private var lastUse = Date()
+
+    var dimAfter: Int { get { _ = savedVersion; return saved.dimAfter } set { saved.dimAfter = newValue; wake(); save() } }
+    var clockStyle: ClockStyle {
+        get { _ = savedVersion; return saved.clock }
+        set { saved.clock = newValue; save(); if case .page(let page) = route { refresh(page) } }
+    }
+
+    func setBacklight(_ on: Bool) {
+        wantsBacklight = on
+        wake()
+    }
+
+    private func setLight() { pad.look.backlight = wantsBacklight && !isDim && !isAsleep && !isLocked }
+
+    private func wake() {
+        lastUse = Date()
+        isDim = false
+        setLight()
+    }
+
+    func setLocked(_ locked: Bool) {
+        isLocked = locked
+        overlay = nil
+        wake()
+        redraw()
+    }
+
+    func setAsleep(_ asleep: Bool) {
+        isAsleep = asleep
+        wake()
+        redraw()
+        // It must go now. Afterwards, send it all again, as the unit may have lost its power.
+        if asleep { pad.finish() } else { pad.resend() }
+    }
+
+    /// Leave the unit dark and empty, not showing an old page
+    func quit() {
+        plugins.forEach { $0.stop() }
+        pad.look = DialPad.Look()
+        pad.look.backlight = false
+        pad.finish()
+        pad.disconnect()
+    }
+
+    private func watchTheMac() {
+        func on(_ centre: NotificationCenter, _ name: String, _ act: @escaping @MainActor (AppModel) -> Void) {
+            centre.addObserver(forName: Notification.Name(name), object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { if let self { act(self) } }
+            }
+        }
+        let workspace = NSWorkspace.shared.notificationCenter
+        on(workspace, NSWorkspace.willSleepNotification.rawValue) { $0.setAsleep(true) }
+        on(workspace, NSWorkspace.didWakeNotification.rawValue) { $0.setAsleep(false) }
+        on(workspace, NSWorkspace.screensDidSleepNotification.rawValue) { $0.isDim = true; $0.setLight() }
+        on(workspace, NSWorkspace.screensDidWakeNotification.rawValue) { $0.wake() }
+        on(DistributedNotificationCenter.default(), "com.apple.screenIsLocked") { $0.setLocked(true) }
+        on(DistributedNotificationCenter.default(), "com.apple.screenIsUnlocked") { $0.setLocked(false) }
+    }
+
+    // MARK: Volume and microphone
+
+    var volumeKeys: Bool { get { _ = savedVersion; return saved.volumeKeys } set { saved.volumeKeys = newValue; save() } }
+    var muteKey: Bool { get { _ = savedVersion; return saved.muteKey } set { saved.muteKey = newValue; save() } }
+
+    func toggleMic() {
+        sound.update()
+        let wanted = !sound.isMicMuted
+        let worked = sound.setMicMuted(wanted)
+        showMic()
+        let page = if !sound.hasMic { PageContent(title: "Microphone", big: "None found") }
+            else if worked { PageContent(title: "Microphone", big: wanted ? "Mic off" : "Mic on") }
+            else { PageContent(title: "Microphone", big: "Can’t change", lines: [wanted ? "It is still on. Mute it in your call instead." : "It is still off."]) }
+        flash(page)
+    }
+
+    private func showMic() {
+        pad.look.light = sound.isMicMuted ? .mute : .off
+        redraw()
+    }
+
+    private func turn(_ key: Key) {
+        func once() {
+            sound.update()
+            guard sound.volume != nil else { return flash(PageContent(title: "Volume", big: "Fixed", lines: ["This speaker has its own control"])) }
+            sound.step(up: key == .volumeUp)
+            flash(PageContent(title: "Volume", big: "\(Int(((sound.volume ?? 0) * 100).rounded()))%", bars: [.init(label: "", value: sound.volume ?? 0, text: "")]))
+        }
+        once()
+        turning?.cancel()
+        turning = Task {
+            try? await Task.sleep(for: .milliseconds(450))
+            while !Task.isCancelled, pad.held.contains(key) { once(); try? await Task.sleep(for: .milliseconds(90)) }
+        }
+    }
+    @ObservationIgnored private var turning: Task<Void, Never>?
+
+    /// Shown over the page for a moment
+    @ObservationIgnored private var overlay: Bitmap?
+    @ObservationIgnored private var overlayEnds: Task<Void, Never>?
+    private func flash(_ page: PageContent) {
+        overlay = PageRenderer.draw(page, softKeys: [])
+        redraw()
+        overlayEnds?.cancel()
+        overlayEnds = Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            guard !Task.isCancelled else { return }
+            overlay = nil
+            redraw()
+        }
+    }
+
     // MARK: Plugins
 
     func loadPlugins() {
@@ -113,7 +257,8 @@ final class AppModel {
         plugins = []
         problems = []
         let own = Bundle.main.resourceURL?.appending(path: "Plugins")
-        for (folder, isBuiltIn) in [(own, true), (Self.pluginFolder, false)] {
+        let extras = Bundle.main.resourceURL?.appending(path: "Extras")
+        for (folder, isBuiltIn) in [(own, true), (extras, false), (Self.pluginFolder, false)] {
             guard let folder, let inside = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isDirectoryKey]) else { continue }
             for item in inside.sorted(by: { $0.path < $1.path }) where item.hasDirectoryPath { add(item, isBuiltIn: isBuiltIn) }
         }
@@ -125,10 +270,20 @@ final class AppModel {
             let plugin = try Plugin(folder: folder, isBuiltIn: isBuiltIn)
             guard !plugins.contains(where: { $0.id == plugin.id }) else { return problems.append("\(folder.lastPathComponent): another plugin already uses this id") }
             plugin.onUpdate = { [weak self, id = plugin.id] page in if self?.route == .page(PageID(id, page)) { self?.redraw() } }
+            plugin.onAlert = { [weak self] sound in
+                self?.wake()
+                if sound { NSSound(named: "Glass")?.play() }
+                self?.redraw()
+            }
             plugin.onHome = { [weak self, id = plugin.id] in if case .page(let page) = self?.route, page.plugin == id { self?.go(.home) } }
             plugins.append(plugin)
             if isOn(plugin) { plugin.start(settings: settings(for: plugin)) }
         } catch { problems.append("\(folder.lastPathComponent): \(error.localizedDescription)") }
+    }
+
+    enum Group: String, CaseIterable { case basic = "Basics", optional = "Optional", added = "Added by You" }
+    func group(of plugin: Plugin) -> Group {
+        plugin.isBuiltIn ? .basic : plugin.folder.path.hasPrefix(Self.pluginFolder.path) ? .added : .optional
     }
 
     func isOn(_ plugin: Plugin) -> Bool { _ = savedVersion; return plugin.isBuiltIn ? !saved.off.contains(plugin.id) : saved.on.contains(plugin.id) }
@@ -160,7 +315,7 @@ final class AppModel {
 
     /// To the Trash, so it can be put back
     func remove(_ plugin: Plugin) {
-        guard !plugin.isBuiltIn else { return }
+        guard group(of: plugin) == .added else { return }
         plugin.stop()
         try? FileManager.default.trashItem(at: plugin.folder, resultingItemURL: nil)
         plugins.removeAll { $0.id == plugin.id }
@@ -189,10 +344,10 @@ final class AppModel {
 
     // MARK: Pages and keys
 
-    var allPages: [PageID] { plugins.flatMap { plugin in plugin.manifest.pages.map { PageID(plugin.id, $0.id) } } }
+    var allPages: [PageID] { plugins.filter(isOn).flatMap { plugin in plugin.manifest.pages.map { PageID(plugin.id, $0.id) } } }
     func plugin(of page: PageID) -> Plugin? { plugins.first { $0.id == page.plugin } }
     func name(of page: PageID) -> String { plugin(of: page)?.manifest.pages.first { $0.id == page.page }?.name ?? "Missing" }
-    func page(on slot: Slot) -> PageID? { _ = savedVersion; return saved.slots[slot.saved].flatMap { plugin(of: $0) == nil ? nil : $0 } }
+    func page(on slot: Slot) -> PageID? { _ = savedVersion; return saved.slots[slot.saved].flatMap { page in plugin(of: page).map(isOn) == true ? page : nil } }
     func slot(of page: PageID) -> Slot? { Slot.all.first { self.page(on: $0) == page } }
 
     func put(_ page: PageID, on slot: Slot?) {
@@ -202,6 +357,8 @@ final class AppModel {
     }
 
     func go(_ new: Route) {
+        wake()
+        overlay = nil
         route = new
         testPattern = nil
         picture = nil
@@ -210,6 +367,13 @@ final class AppModel {
     }
 
     private func pressed(_ key: Key) {
+        // Volume and mute work straight away, even in the dark or while the Mac is locked
+        if key == .mute, muteKey { wake(); return toggleMic() }
+        if key == .volumeUp || key == .volumeDown, volumeKeys { wake(); return turn(key) }
+        guard !isAsleep, !isLocked else { return }
+        let wasDark = isDim
+        wake()
+        if wasDark { return }           // the first press only lights it, so nothing is pressed blind
         if key == .ok { return go(.home) }
         switch route {
         case .home:
@@ -223,27 +387,54 @@ final class AppModel {
 
     private func tick() {
         if case .page(let page) = route, let every = plugin(of: page)?.manifest.pages.first(where: { $0.id == page.page })?.refresh,
-           Date().timeIntervalSince(refreshed[page] ?? .distantPast) >= max(every, 1) { refresh(page) }
-        if route == .home { redraw() }
+           Date().timeIntervalSince(refreshed[page] ?? .distantPast) >= max(every, 1) - 0.2 { refresh(page) }
+        let wasMuted = sound.isMicMuted
+        sound.update()
+        if sound.isMicMuted != wasMuted { showMic() }
+        if dimAfter > 0, !isDim, Date().timeIntervalSince(lastUse) > Double(dimAfter * 60) { isDim = true; setLight() }
+        if route == .home || isLocked { redraw() }
     }
 
     private func refresh(_ page: PageID) {
         refreshed[page] = Date()
-        plugin(of: page)?.refresh(page.page)
+        guard let plugin = plugin(of: page) else { return }
+        plugin.hours = uses24Hours ? "24" : "12"
+        plugin.refresh(page.page)
     }
 
     // MARK: Drawing
 
-    private func redraw() { pad.look.screen = picture ?? testPattern?.bitmap ?? bitmap(for: route) }
+    private func redraw() {
+        pad.look.screen = if isAsleep { Bitmap() }
+            else if isLocked { PageRenderer.home(time: time, date: date, note: nil, alert: false, softKeys: []) }
+            else { overlay ?? picture ?? testPattern?.bitmap ?? bitmap(for: route) }
+    }
+
+    /// What needs saying on the home page, most urgent first
+    var notes: [String] {
+        plugins.compactMap(\.alert) + (sound.isMicMuted ? ["Mic off"] : [])
+            + plugins.compactMap { if case .stopped = $0.status { "\($0.manifest.name) stopped" } else { nil } }
+    }
+
+    private var uses24Hours: Bool {
+        switch clockStyle {
+        case .h24: true
+        case .h12: false
+        case .system: DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: .current)?.contains("a") == false
+        }
+    }
+    private var time: String {
+        let parts = Calendar.current.dateComponents([.hour, .minute], from: Date())
+        let hour = parts.hour ?? 0
+        return String(format: uses24Hours ? "%02d:%02d" : "%d:%02d", uses24Hours ? hour : (hour + 11) % 12 + 1, parts.minute ?? 0)
+    }
+    private var date: String { Date().formatted(.dateTime.weekday(.wide).day().month(.wide)) }
 
     func bitmap(for route: Route) -> Bitmap {
         switch route {
         case .home:
-            let now = Date()
-            let stopped = plugins.filter { if case .stopped = $0.status { true } else { false } }
-            return PageRenderer.home(time: now.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)),
-                                     date: now.formatted(.dateTime.weekday(.wide).day().month(.wide)),
-                                     note: stopped.isEmpty ? nil : stopped.count == 1 ? "\(stopped[0].manifest.name) stopped" : "\(stopped.count) plugins stopped",
+            let notes = notes
+            return PageRenderer.home(time: time, date: date, note: notes.count > 1 ? "\(notes[0]) +\(notes.count - 1)" : notes.first,
                                      alert: true, softKeys: (0..<3).map { page(on: .soft($0)).map(name(of:)) ?? "" } + ["More"])
         case .more:
             let tiles = (1...9).map { PageContent.Tile(text: page(on: .number($0)).map(name(of:)) ?? "") }

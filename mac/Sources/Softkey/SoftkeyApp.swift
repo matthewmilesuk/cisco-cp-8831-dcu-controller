@@ -16,12 +16,14 @@ import SwiftUI
                 Button("Home") { model.go(.home) }.keyboardShortcut("h", modifiers: [.command, .shift])
                 Button("More") { model.go(.more) }.keyboardShortcut("m", modifiers: [.command, .shift])
                 Divider()
-                Button(model.pad.look.backlight ? "Turn Backlight Off" : "Turn Backlight On") { model.pad.look.backlight.toggle() }.keyboardShortcut("b")
+                Button(model.pad.look.backlight ? "Turn Backlight Off" : "Turn Backlight On") { model.setBacklight(!model.pad.look.backlight) }.keyboardShortcut("b")
+                Button(model.sound.isMicMuted ? "Unmute Microphone" : "Mute Microphone") { model.toggleMic() }.keyboardShortcut("m", modifiers: [.command, .option])
                 Toggle("Use a Pretend Dial Pad", isOn: Binding { model.usesPretend } set: { model.usesPretend = $0 })
                 Divider()
                 Button("Reload Plugins") { model.loadPlugins() }.keyboardShortcut("r")
             }
         }
+        Settings { SettingsView().environment(model) }
         MenuBarExtra("Softkey", systemImage: "square.grid.3x3.topleft.filled") { MenuPanel().environment(model) }
             .menuBarExtraStyle(.window)
     }
@@ -32,7 +34,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #if DEBUG
         Snapshot.takeIfAsked()
         #endif
+        // Opened at login, it goes quietly to the menu bar
+        let event = NSAppleEventManager.shared().currentAppleEvent
+        if event?.eventID == kAEOpenApplication, event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem {
+            NSApp.windows.filter(\.canBecomeMain).forEach { $0.close() }
+        }
     }
+    func applicationWillTerminate(_ notification: Notification) { MainActor.assumeIsolated { AppModel.shared.quit() } }
     // It carries on in the menu bar
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 }
@@ -48,6 +56,7 @@ enum Area: String, CaseIterable, Identifiable {
 struct MainView: View {
     @Environment(AppModel.self) private var model
     @SceneStorage("area") private var area = Area.pages
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         NavigationSplitView {
@@ -67,6 +76,7 @@ struct MainView: View {
             }
         }
         #if DEBUG
+        .onReceive(NotificationCenter.default.publisher(for: Snapshot.settings)) { _ in openSettings() }
         .onReceive(NotificationCenter.default.publisher(for: Snapshot.show)) { area = $0.object as? Area ?? area }
         #endif
     }
@@ -80,11 +90,19 @@ struct MenuPanel: View {
         VStack(spacing: 14) {
             Screen(bitmap: model.pad.look.screen, lit: model.pad.look.backlight, width: 300)
                 .clipShape(.rect(cornerRadius: 10))
+            ForEach(model.plugins.filter { $0.alert != nil }) { plugin in
+                Label(plugin.alert ?? "", systemImage: "exclamationmark.circle.fill").foregroundStyle(.orange).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            HStack(spacing: 10) {
+                Image(systemName: "speaker.fill").foregroundStyle(.secondary)
+                Slider(value: Binding { model.sound.volume ?? 0 } set: { model.sound.setVolume($0) }).disabled(model.sound.volume == nil).accessibilityLabel("Volume")
+                Image(systemName: "speaker.wave.3.fill").foregroundStyle(.secondary)
+            }
             GlassEffectContainer {
                 HStack(spacing: 10) {
+                    round(model.sound.isMicMuted ? "mic.slash.fill" : "mic.fill", model.sound.isMicMuted ? "Mic Off" : "Mic On", tint: model.sound.isMicMuted ? .red : nil) { model.toggleMic() }
+                    round(model.pad.look.backlight ? "sun.max.fill" : "sun.max", "Backlight") { model.setBacklight(!model.pad.look.backlight) }
                     round("house.fill", "Home") { model.go(.home) }
-                    round("square.grid.3x3.fill", "More") { model.go(.more) }
-                    round(model.pad.look.backlight ? "sun.max.fill" : "sun.max", "Backlight") { model.pad.look.backlight.toggle() }
                     round("macwindow", "Open") {
                         openWindow(id: "main")
                         NSApp.activate()
@@ -100,10 +118,10 @@ struct MenuPanel: View {
         .padding(16).frame(width: 332)
     }
 
-    private func round(_ symbol: String, _ name: String, action: @escaping () -> Void) -> some View {
+    private func round(_ symbol: String, _ name: String, tint: Color? = nil, action: @escaping () -> Void) -> some View {
         VStack(spacing: 5) {
             Button(action: action) { Image(systemName: symbol).font(.system(size: 16, weight: .medium)).frame(width: 34, height: 34) }
-                .buttonStyle(.glass).buttonBorderShape(.circle).accessibilityLabel(name)
+                .foregroundStyle(tint ?? .primary).buttonStyle(.glass).buttonBorderShape(.circle).accessibilityLabel(name)
             Text(name).font(.caption).foregroundStyle(.secondary)
         }.frame(maxWidth: .infinity)
     }

@@ -1,5 +1,5 @@
 # Writing a plugin
-A plugin is a folder with a `plugin.json` and a program in any language. The app runs the program and they swap lines of JSON: it reads from standard input and writes to standard output. In the app, **Make a Plugin > New Plugin** gives you a working one to change. [`Plugins/this-computer`](Plugins/this-computer) is a complete example.
+A plugin is a folder with a `plugin.json` and a program in any language. The app runs the program and they swap lines of JSON: it reads from standard input and writes to standard output. In the app, **Make a Plugin > New Plugin** gives you a working one to change. [`Plugins/this-computer`](Plugins/this-computer) is a short, complete example. [`Extras/servers`](Extras/servers) shows how to keep watch in the background.
 
 ## plugin.json
 ```json
@@ -16,6 +16,7 @@ A plugin is a folder with a `plugin.json` and a program in any language. The app
     { "key": "address", "label": "Server Address", "kind": "text" },
     { "key": "token", "label": "API Key", "kind": "secret" },
     { "key": "units", "label": "Units", "kind": "choice", "initial": "Celsius", "options": ["Celsius", "Fahrenheit"] },
+    { "key": "rooms", "label": "Rooms", "kind": "lines", "hint": "One to a line" },
     { "key": "sound", "label": "Play a Sound", "kind": "toggle", "initial": "false" }
   ],
   "uses": ["Your server, over the network"]
@@ -32,17 +33,18 @@ A plugin is a folder with a `plugin.json` and a program in any language. The app
 | Message | When |
 | :--- | :--- |
 | `{"type":"start","settings":{"address":"…"}}` | Once, first |
-| `{"type":"refresh","page":"main"}` | It wants that page now |
+| `{"type":"refresh","page":"main","hours":"24"}` | It wants that page now. `hours` is `24` or `12`, how the person likes the time. |
 | `{"type":"key","page":"main","key":"soft2"}` | A key was pressed on your page |
 | `{"type":"stop"}` | Time to finish. Input then closes, and you have a second. |
 
-Keys are `soft2` `soft3` `soft4`, `0` to `9`, `*` and `#`, `up`, `down`, `call`, `mute`, `volumeUp` and `volumeDown`. You never get `soft1` or `ok`, because they are always Back and Home.
+Keys are `soft2` `soft3` `soft4`, `0` to `9`, `*` and `#`, `up`, `down`, `call`, `mute`, `volumeUp` and `volumeDown`. You never get `soft1` or `ok`, because they are always Back and Home. Volume and mute only reach you if the person has turned off the app's own use of them.
 
 ## What you send
 | Message | |
 | :--- | :--- |
 | `{"type":"page","page":"main","content":{…}}` | Show this. Send it whenever something changes, not only when asked. |
 | `{"type":"home"}` | Go back to the home page |
+| `{"type":"alert","text":"NAS is down","sound":true}` | Something they should know now. It shows on the home page and turns the light on. Send an empty `text` when it is over. `sound` is optional. |
 | `{"type":"log","text":"…"}` | Shown under Messages in the app. So is anything written to standard error. |
 
 One message to a line, and flush after each (`print(…, flush=True)` in Python).

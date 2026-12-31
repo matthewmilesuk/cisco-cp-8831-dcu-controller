@@ -14,17 +14,24 @@ struct PluginsView: View {
     var body: some View {
         HStack(spacing: 0) {
             List(selection: Binding<String?> { plugin?.id } set: { chosen = $0 ?? chosen }) {
-                ForEach(model.plugins) { plugin in
-                    HStack(spacing: 11) {
-                        Image(systemName: plugin.manifest.symbol ?? "puzzlepiece.extension").font(.title3).foregroundStyle(.tint).frame(width: 26)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(plugin.manifest.name)
-                            Text(plugin.manifest.summary).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                ForEach(AppModel.Group.allCases, id: \.self) { group in
+                    let members = model.plugins.filter { model.group(of: $0) == group }
+                    if !members.isEmpty {
+                        Section(group.rawValue) {
+                        ForEach(members) { plugin in
+                            HStack(spacing: 11) {
+                                Image(systemName: plugin.manifest.symbol ?? "puzzlepiece.extension").font(.title3).foregroundStyle(.tint).frame(width: 26)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(plugin.manifest.name)
+                                    Text(plugin.manifest.summary).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                }
+                                Spacer(minLength: 4)
+                                if case .stopped = plugin.status { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityLabel("Stopped") }
+                                if plugin.status == .off { Text("Off").font(.caption).foregroundStyle(.secondary) }
+                            }.padding(.vertical, 6).tag(plugin.id)
                         }
-                        Spacer(minLength: 4)
-                        if case .stopped = plugin.status { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityLabel("Stopped") }
-                        if plugin.status == .off { Text("Off").font(.caption).foregroundStyle(.secondary) }
-                    }.padding(.vertical, 6).tag(plugin.id)
+                        }
+                    }
                 }
                 if !model.problems.isEmpty { Section("Could Not Be Loaded") { ForEach(model.problems, id: \.self) { Text($0).font(.callout).foregroundStyle(.secondary) } } }
             }
@@ -35,7 +42,7 @@ struct PluginsView: View {
             }
         }
         .navigationTitle("Plugins")
-        .navigationSubtitle(model.plugins.count == 1 ? "1 plugin" : "\(model.plugins.count) plugins")
+        .navigationSubtitle("\(model.plugins.filter(model.isOn).count) on")
         .toolbar {
             ToolbarItem { Button("Reload", systemImage: "arrow.clockwise") { model.loadPlugins() }.help("Look for plugins again") }
             ToolbarSpacer(.fixed)
@@ -90,7 +97,7 @@ struct PluginsView: View {
                     Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([plugin.folder]) }
                     Button("Restart") { model.restart(plugin) }.disabled(!model.isOn(plugin))
                     Spacer()
-                    if !plugin.isBuiltIn { Button("Remove…", role: .destructive) { removing = true } }
+                    if model.group(of: plugin) == .added { Button("Remove…", role: .destructive) { removing = true } }
                 }
             }
         }

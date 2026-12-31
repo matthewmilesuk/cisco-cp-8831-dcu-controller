@@ -63,7 +63,7 @@ struct DeviceView: View {
                 symbol(.volumeUp, "plus")
                 symbol(.volumeDown, "minus")
                 Color.clear.frame(height: 42 * u)
-                symbol(.mute, "mic.slash.fill")
+                symbol(.mute, "mic.slash.fill", light: look.light.lightsMuteKey ? .first : .off)
             }.frame(width: 78 * u)
             Grid(horizontalSpacing: 10 * u, verticalSpacing: 10 * u) {
                 GridRow { digit(.one, ""); digit(.two, "ABC"); digit(.three, "DEF") }

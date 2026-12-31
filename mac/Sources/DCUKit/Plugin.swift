@@ -9,12 +9,13 @@ public struct Manifest: Codable, Equatable, Sendable {
         public var refresh: Double?     // seconds between updates while it is on screen
     }
     public struct Setting: Codable, Equatable, Sendable {
-        public enum Kind: String, Codable, Sendable { case text, secret, toggle, choice }
+        public enum Kind: String, Codable, Sendable { case text, lines, secret, toggle, choice }
         public var key: String
         public var label: String
         public var kind: Kind
         public var initial: String?
         public var options: [String]?
+        public var hint: String?
     }
     public var id: String
     public var name: String
@@ -51,8 +52,11 @@ public final class Plugin: Identifiable {
     public private(set) var status = Status.off
     public private(set) var pages: [String: PageContent] = [:]
     public private(set) var log: [String] = []
+    /// Something the person should know, wherever they are
+    public private(set) var alert: String?
 
     @ObservationIgnored public var onUpdate: (_ page: String) -> Void = { _ in }
+    @ObservationIgnored public var onAlert: (_ sound: Bool) -> Void = { _ in }
     @ObservationIgnored public var onHome: () -> Void = {}
     @ObservationIgnored private var process: Process?
     @ObservationIgnored private var input: FileHandle?
@@ -92,6 +96,7 @@ public final class Plugin: Identifiable {
                 guard let self, self.generation == mine else { return }
                 self.process = nil
                 self.input = nil
+                self.alert = nil
                 self.status = .stopped(code == 0 ? "It finished by itself" : "It stopped with error \(code)")
             }
         }
@@ -119,9 +124,12 @@ public final class Plugin: Identifiable {
         input = nil
         status = .off
         pages = [:]
+        alert = nil
     }
 
-    public func refresh(_ page: String) { send(["type": "refresh", "page": page]) }
+    /// "24" or "12", how the person likes to see the time
+    public var hours = "24"
+    public func refresh(_ page: String) { send(["type": "refresh", "page": page, "hours": hours]) }
     public func press(_ key: String, on page: String) { send(["type": "key", "page": page, "key": key]) }
 
     private func send(_ message: [String: Any]) {
@@ -144,7 +152,7 @@ public final class Plugin: Identifiable {
 
     static let stuck = "It has stopped reading its messages"
 
-    private struct Message: Decodable { var type: String; var page: String?; var content: PageContent?; var text: String? }
+    private struct Message: Decodable { var type: String; var page: String?; var content: PageContent?; var text: String?; var sound: Bool? }
 
     private func receive(_ line: String) {
         guard let message = try? JSONDecoder().decode(Message.self, from: Data(line.utf8)) else { return note("Not understood: \(line.prefix(200))") }
@@ -154,6 +162,11 @@ public final class Plugin: Identifiable {
             pages[page] = content
             onUpdate(page)
         case "home": onHome()
+        case "alert":
+            let new = message.text.flatMap { $0.isEmpty ? nil : $0 }
+            guard new != alert else { return }
+            alert = new
+            onAlert(new != nil && message.sound == true)
         case "log": note(message.text ?? "")
         default: note("Unknown message type: \(message.type)")
         }

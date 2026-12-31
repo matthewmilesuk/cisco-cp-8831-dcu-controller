@@ -42,6 +42,7 @@ public final class DialPad {
 
     @ObservationIgnored private var sent: Look?         // nil: the unit is showing something unknown
     @ObservationIgnored private var sending = false
+    @ObservationIgnored private var restarts = 0        // a send from before one of these says nothing about now
     @ObservationIgnored private var ready = Date.distantPast
     @ObservationIgnored private var bounce = Debouncer()
     @ObservationIgnored private var pressedAt: [UInt8: Date] = [:]
@@ -86,6 +87,23 @@ public final class DialPad {
         onPress(key)
     }
 
+    /// Send everything again, for when the unit may have forgotten it
+    public func resend() {
+        restarts += 1
+        sent = nil
+        sendChanges()
+    }
+
+    /// Send everything and wait for it to go, for just before the Mac sleeps or the app quits
+    public func finish(within seconds: Double = 1) {
+        guard let connection else { return }
+        restarts += 1
+        sent = nil
+        let gone = DispatchSemaphore(value: 0)
+        connection.send(Self.changes(from: nil, to: look)) { _ in gone.signal() }
+        _ = gone.wait(timeout: .now() + seconds)
+    }
+
     public func clearTraffic() { traffic = [] }
 
     nonisolated static func changes(from old: Look?, to new: Look) -> [Data] {
@@ -103,12 +121,13 @@ public final class DialPad {
         let packets = Self.changes(from: sent, to: goal)
         guard !packets.isEmpty else { return }
         sending = true
+        let restart = restarts
         connection.send(packets) { [weak self, weak connection] worked in
             Task { @MainActor in
                 guard let self, let connection, self.connection === connection else { return }
                 self.sending = false
                 guard worked else { return }    // onClose follows
-                self.sent = goal
+                self.sent = self.restarts == restart ? goal : nil
                 packets.forEach { self.record($0, incoming: false) }
                 self.sendChanges()              // it may have changed again meanwhile
             }

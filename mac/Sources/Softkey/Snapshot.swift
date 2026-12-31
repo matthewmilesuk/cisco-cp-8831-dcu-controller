@@ -6,6 +6,7 @@ import SwiftUI
 ///     Softkey --snapshots FOLDER [--dark YES]
 @MainActor enum Snapshot {
     static let show = Notification.Name("SnapshotShow")
+    static let settings = Notification.Name("SnapshotSettings")
 
     static func takeIfAsked() {
         let arguments = CommandLine.arguments
@@ -24,15 +25,98 @@ import SwiftUI
             window.setFrame(NSRect(x: 120, y: 80, width: 1300, height: 800), display: true)
             NSApp.activate()
             window.makeKeyAndOrderFront(nil)
+            await check(model)
+            let ending = dark ? "-dark" : ""
             for area in Area.allCases {
                 NotificationCenter.default.post(name: show, object: area)
                 if area == .pages { model.go(.page(PageID("this-computer", "load"))) }
                 if area == .hardware { model.go(.home); for key in [Key.soft1, .soft2, .ok, .soft1] { model.pad.press(key); try? await Task.sleep(for: .milliseconds(150)) } }
                 try? await Task.sleep(for: .seconds(2.5))
-                capture(window, to: folder.appending(path: "\(area)\(dark ? "-dark" : "").png"))
+                capture(window, to: folder.appending(path: "\(area)\(ending).png"))
             }
+            if let servers = model.plugins.first(where: { $0.id == "servers" }), let list = servers.manifest.settings?.first {
+                model.setOn(servers, true)
+                model.change(list, of: servers, to: "Router = 127.0.0.1\nNAS = localhost\nPlex = 127.0.0.1:9\nPrinter = 127.0.0.1")
+                NotificationCenter.default.post(name: show, object: Area.pages)
+                try? await Task.sleep(for: .seconds(5))
+                model.go(.page(PageID("servers", "all")))
+                try? await Task.sleep(for: .seconds(2))
+                capture(window, to: folder.appending(path: "servers\(ending).png"))
+            }
+            NotificationCenter.default.post(name: settings, object: nil)
+            try? await Task.sleep(for: .seconds(2))
+            if let other = NSApp.windows.first(where: { $0 !== window && $0.isVisible && $0.styleMask.contains(.titled) }) { capture(other, to: folder.appending(path: "settings\(ending).png")); other.close() } else { print("no settings window") }
+            // The menu bar can't be opened from here, so show the same panel in a window
+            let panel = NSPanel(contentRect: NSRect(x: 300, y: 300, width: 332, height: 340), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            let glass = NSGlassEffectView()
+            glass.cornerRadius = 20
+            glass.contentView = NSHostingView(rootView: MenuPanel().environment(model))
+            panel.contentView = glass
+            panel.isOpaque = false
+            panel.backgroundColor = .clear
+            panel.setContentSize(glass.fittingSize)
+            panel.orderFrontRegardless()
+            try? await Task.sleep(for: .seconds(1.5))
+            capture(panel, to: folder.appending(path: "menu\(ending).png"))
+            model.quit()
+            try? FileManager.default.removeItem(at: AppModel.folder)
             exit(0)
         }
+    }
+
+    /// Goes through what a person would do, on the pretend unit
+    private static func check(_ model: AppModel) async {
+        func expect(_ what: String, _ right: Bool) { print(right ? "ok  " : "FAIL", what) }
+        func pause(_ seconds: Double = 0.3) async { try? await Task.sleep(for: .seconds(seconds)) }
+        func press(_ key: Key) async { model.pad.press(key); await pause() }
+        guard let unit = model.pad.connection as? SimulatedDCU else { return print("FAIL no pretend unit") }
+        await pause(1)
+        expect("starts on home, lit", model.route == .home && unit.current.backlight)
+        expect("basics on, optional off", model.plugins.allSatisfy { model.isOn($0) == (model.group(of: $0) == .basic) } && model.plugins.count == 3)
+        expect("optional pages stay out of the way", !model.allPages.contains { $0.plugin == "servers" })
+        await press(.soft1); await press(.five); await press(.nine)
+        expect("timer opens and takes digits", model.plugin(of: PageID("clock", "timer"))?.pages["timer"]?.big == "0:59")
+        await press(.ok); await press(.soft4); await press(.three)
+        expect("stopwatch opens from More", model.route == .page(PageID("clock", "stopwatch")))
+        await press(.ok)
+        model.setLocked(true); await pause()
+        let locked = unit.current
+        await press(.soft1)
+        expect("locked: dark, and keys do nothing", !locked.backlight && model.route == .home)
+        model.setLocked(false); await pause()
+        expect("unlocked: lit again", unit.current.backlight)
+        model.setAsleep(true)
+        expect("asleep: blank before it returns", unit.current.glass == Bitmap() && !unit.current.backlight)
+        model.setAsleep(false); await pause()
+        expect("awake: back again", unit.current.glass != Bitmap() && unit.current.backlight)
+        NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.screensDidSleepNotification, object: nil); await pause()
+        let dark = !unit.current.backlight
+        await press(.soft1)
+        expect("dim: first key only lights it", dark && unit.current.backlight && model.route == .home)
+        if model.sound.volume != nil, let before = model.sound.speaker {
+            model.sound.speaker = (0.25, 1)
+            await press(.volumeDown)
+            let stillMuted = model.sound.volume == 0
+            model.sound.speaker = (0, 0)
+            await press(.volumeUp)
+            let up = model.sound.volume
+            model.sound.speaker = before
+            expect("volume keys, and mute is left alone", stillMuted && up == 0.0625 && model.sound.speaker?.level == before.level && model.sound.speaker?.mute == before.mute)
+        } else { print("--   this output has no volume") }
+        if model.sound.hasMic, !model.sound.isMicMuted, !model.sound.micInUse {
+            await press(.mute)
+            let muted = model.sound.isMicMuted, light = unit.current.light.lightsMuteKey
+            await press(.mute)
+            expect("mute key, with its light, and back on", muted && light && !model.sound.isMicMuted && !unit.current.light.lightsMuteKey)
+        } else { print("--   mic not tried: none, muted or in use") }
+        await pause(1.6)
+        for plugin in model.plugins { model.setOn(plugin, false) }
+        await pause()
+        expect("works with every plugin off", model.allPages.isEmpty && unit.current.glass != Bitmap() && model.page(on: .soft(0)) == nil)
+        for plugin in model.plugins where plugin.isBuiltIn { model.setOn(plugin, true) }
+        await pause(0.6)
+        expect("keys come back with them", model.page(on: .soft(0)) == PageID("clock", "timer"))
+        expect("no packets the unit did not follow", unit.current.problems.isEmpty)
     }
 
     private static func capture(_ window: NSWindow, to file: URL) {

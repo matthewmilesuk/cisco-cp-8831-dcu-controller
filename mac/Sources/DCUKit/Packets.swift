@@ -54,6 +54,9 @@ public struct Light: Equatable, Hashable, Sendable {
     public static let first = Light(255, 0, 0)
     public static let second = Light(0, 255, 0)
     public static let third = Light(0, 0, 255)
+    /// Lights the mute key, which can only be red, whichever byte turns out to be red
+    public static let mute = Light(255, 0, 255)
+    public var lightsMuteKey: Bool { bytes[0] > 0 || bytes[2] > 0 }
 }
 
 public enum Key: String, CaseIterable, Sendable, Codable {
