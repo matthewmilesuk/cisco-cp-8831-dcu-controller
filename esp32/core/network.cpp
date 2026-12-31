@@ -12,6 +12,8 @@ constexpr int64_t WAIT_FOR_WIFI = 60 * SECOND;      // before asking, when there
 constexpr int64_t JOIN_FOR = 25 * SECOND;           // before trying again
 constexpr int64_t CLOSE_AFTER = 30 * SECOND;        // so the phone still on it can be told that it worked
 constexpr int64_t SET_UP_FOR = 600 * SECOND;
+constexpr int64_t BLUETOOTH_FOR = 300 * SECOND;
+constexpr int64_t BLUETOOTH_AFTER = 8 * SECOND;     // the app asks how it went every few seconds
 }  // namespace
 
 void Network::start(const Wifi &saved, int64_t now) {
@@ -26,8 +28,9 @@ void Network::tick(int64_t now) {
     if (is_trying() && now - joining_since_ > JOIN_FOR) return end_trial("It didn't answer in time. Is it in range?", now);
     if (is_trying()) return;
     if (close_at_ && now >= close_at_) close();
+    if (bluetooth_until_ && now >= bluetooth_until_) close_bluetooth(Off);
     // The saved one is tried for ever, but not under the nose of someone choosing another or using the hotspot
-    if (kind() == Offline && !saved_.name.empty() && !hotspot_ && now >= attended_until_ && now - joining_since_ >= JOIN_FOR) join(saved_, now);
+    if (kind() == Offline && !saved_.name.empty() && !hotspot_ && bluetooth_ != Open && now >= attended_until_ && now - joining_since_ >= JOIN_FOR) join(saved_, now);
 }
 
 bool Network::needs_setting_up(int64_t now) const {
@@ -84,6 +87,7 @@ void Network::joined(const std::string &address, int64_t now) {
         if (!wired_.empty()) { wireless_.clear(); radio_.leave(); }     // it works, so it is there if the cable comes out
     }
     if (hotspot_) close_at_ = now + CLOSE_AFTER;
+    if (bluetooth_until_) bluetooth_until_ = now + BLUETOOTH_AFTER;
 }
 
 void Network::lost(const std::string &why, int64_t now, const std::string &name) {
@@ -135,6 +139,7 @@ void Network::look(int64_t now) {
 }
 
 void Network::set_up(int64_t now) {
+    close_bluetooth(Off);
     if (!radio_.has_wifi()) return;
     resting_ = false;
     if (!hotspot_) {
@@ -158,8 +163,40 @@ void Network::end_set_up() {
     if (hotspot_ && !(trial_worked_at_ >= 0 && close_at_ && close_at_ - trial_worked_at_ <= CLOSE_AFTER)) close();
 }
 
+void Network::open_bluetooth(int64_t now) {
+    if (!radio_.has_bluetooth()) return;
+    close_bluetooth(Off);
+    close();        // the two aren't reliable together
+    std::string code;
+    while (code.size() < 6) if (unsigned char byte = platform::random(1)[0]; byte < 250) code += char('0' + byte % 10);
+    bluetooth_code_ = code;
+    bluetooth_ = Opening;
+    bluetooth_guest_ = false;
+    bluetooth_until_ = now + BLUETOOTH_FOR;
+    problem_.clear();
+    radio_.open_bluetooth(bluetooth_name(), code);
+}
+
+void Network::bluetooth(const std::string &code, Bluetooth now) {
+    if (code != bluetooth_code_ || code.empty()) return;
+    if (now == Open) bluetooth_ = Open; else close_bluetooth(now);
+}
+
+void Network::end_bluetooth() {
+    if (trial_worked_at_ < 0 || bluetooth_until_ - trial_worked_at_ > BLUETOOTH_AFTER) close_bluetooth(Off);
+}
+
+void Network::close_bluetooth(Bluetooth now) {
+    if (bluetooth_until_) radio_.close_bluetooth();
+    bluetooth_ = now;
+    bluetooth_code_.clear();
+    bluetooth_guest_ = false;
+    bluetooth_until_ = 0;
+}
+
 void Network::rest() {
     resting_ = true;
+    close_bluetooth(Off);
     close();
     radio_.leave();
 }

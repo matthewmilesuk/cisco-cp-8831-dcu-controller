@@ -10,10 +10,14 @@ WifiSetup::WifiSetup(Network &network, bool by_itself, int64_t now) : network_(n
     network_.look(now);
 }
 
-WifiSetup::~WifiSetup() { network_.end_set_up(); }
+WifiSetup::~WifiSetup() {
+    network_.end_set_up();
+    network_.end_bluetooth();
+}
 
 void WifiSetup::go(Step step, int64_t now) {
-    if (step_ == Phone && step != Phone && step != Joined) network_.end_set_up();
+    if (step_ == Phone && step != Joined) network_.end_set_up();
+    if (step_ == Bluetooth && step != Joined) network_.end_bluetooth();
     if (step == List) password_typed_ = Typing(63);     // what was typed is not kept for the next person
     step_ = step;
     since_ = now;
@@ -24,21 +28,25 @@ void WifiSetup::go(Step step, int64_t now) {
 
 int WifiSetup::selected() const {
     auto &places = network_.places();
+    if (other_) return int(places.size());
     for (size_t i = 0; i < places.size(); i++) if (places[i].name == marked_) return int(i);
-    return places.empty() ? -1 : 0;
+    return 0;
 }
 
 void WifiSetup::move(int by) {
-    int at = selected();
-    if (at < 0) return;
-    int count = int(network_.places().size());
-    marked_ = network_.places()[(at + by + count) % count].name;
+    int count = int(network_.places().size()), to = (selected() + by + count + 1) % (count + 1);
+    other_ = to == count;
+    if (!other_) marked_ = network_.places()[to].name;
 }
 
 void WifiSetup::choose(int64_t now) {
-    int at = selected();
-    if (at < 0) return;
-    place_ = network_.places()[at];
+    auto &places = network_.places();
+    size_t at = selected();
+    if (at >= places.size()) {
+        name_typed_ = Typing(32);
+        return go(Name, now);
+    }
+    place_ = places[at];
     hidden_ = shown_ = false;
     if (!place_.cannot.empty()) go(Cannot, now);
     else if (place_.locked) go(Password, now);
@@ -65,9 +73,9 @@ void WifiSetup::press(const std::string &key, int64_t now) {
         if (key == "ok") choose(now);
         if (key == "soft1") finished_ = true;
         if (key == "soft2") network_.look(now);
-        if (key == "soft3") {
-            name_typed_ = Typing(32);
-            go(Name, now);
+        if (key == "soft3" && network_.bluetooth() != Network::Opening && network_.can_bluetooth()) {
+            go(Bluetooth, now);
+            network_.open_bluetooth(now);
         }
         if (key == "soft4") {
             network_.set_up(now);
@@ -127,6 +135,10 @@ void WifiSetup::press(const std::string &key, int64_t now) {
     case Phone:
         if (key == "soft1") go(List, now);
         break;
+    case Bluetooth:
+        if (key == "soft1") go(List, now);
+        if (key == "soft2" && (network_.bluetooth() == Network::Refused || network_.bluetooth() == Network::Broken)) network_.open_bluetooth(now);
+        break;
     }
 }
 
@@ -153,10 +165,14 @@ void WifiSetup::tick(int64_t now) {
         if (network_.successes() > successes_) { place_ = {network_.wifi_name(), 0, true, ""}; go(Joined, now); }
         else if (!network_.is_hotspot()) go(List, now);
     }
+    if (step_ == Bluetooth) {
+        if (network_.successes() > successes_) { place_ = {network_.wifi_name(), 0, true, ""}; go(Joined, now); }
+        else if (network_.bluetooth() == Network::Off) go(List, now);
+    }
     if (step_ == Joined && now - since_ > JOINED_FOR) finished_ = true;
     // The network came back while this was only waiting for someone
     if (by_itself_ && !touched_ && network_.kind() != Network::Offline) finished_ = true;
-    if (!by_itself_ && step_ != Phone && step_ != Joining && now - last_key_ > LEFT_AFTER) finished_ = true;
+    if (!by_itself_ && step_ != Phone && step_ != Bluetooth && step_ != Joining && now - last_key_ > LEFT_AFTER) finished_ = true;
     if (by_itself_ && shows_typing() && now - last_key_ > LEFT_AFTER) go(List, now);
 }
 
@@ -172,9 +188,10 @@ void WifiSetup::draw(Bitmap &out, int64_t) const {
         std::vector<ListRow> rows;
         for (auto &place : network_.places())
             rows.push_back({place.name, place.name == network_.wifi_name() ? (network_.kind() == Network::Wireless ? "Joined" : "Saved") : place.cannot.empty() ? "" : "Can't use", place.strength(), place.locked});
-        int at = selected();
-        auto detail = network_.is_scanning() ? "Looking" : rows.empty() ? "" : std::to_string(at + 1) + " of " + std::to_string(rows.size());
-        draw_list(out, "Choose your Wi-Fi", detail, rows, at, network_.is_scanning() ? "Looking for networks" : "No networks found", {"Back", "Look again", "Other", "Phone"});
+        int found = int(rows.size());
+        rows.push_back({"Another network", "Type it", -1, false});
+        auto detail = network_.is_scanning() ? "Looking" : found ? std::to_string(found) + " found" : "None found";
+        draw_list(out, "Choose your Wi-Fi", detail, rows, selected(), {"Back", "Look again", network_.can_bluetooth() ? "Bluetooth" : "", "Phone"});
         break;
     }
     case Name:
@@ -199,6 +216,21 @@ void WifiSetup::draw(Bitmap &out, int64_t) const {
                   network_.is_trying() ? std::vector<std::string>{"Joining the network", "you chose on it"} : network_.guests() ? std::vector<std::string>{"It's joined. Now open", Network::HOTSPOT_ADDRESS}
                   : std::vector<std::string>{"Point its camera here,", "or join " + network_.hotspot_name()},
                   network_.is_trying() || network_.guests() ? "" : network_.hotspot_password(), "Then open " + std::string(Network::HOTSPOT_ADDRESS), {"Back"});
+        break;
+    }
+    case Bluetooth: {
+        auto now = network_.bluetooth();
+        if (now == Network::Refused) return page("Bluetooth", "Turned off", {"Too many wrong codes were tried"}, {"Back", "New code"});
+        if (now == Network::Broken) return page("Bluetooth", "Not started", {"Try again, or use the other ways"}, {"Back", "Try again"});
+        if (now != Network::Open) return page("Bluetooth", "Starting", {}, {"Back"});
+        auto &code = network_.bluetooth_code();
+        std::vector<std::string> lines = {"Scan this in the app called", "ESP BLE Provisioning, or type"};
+        if (network_.is_trying()) lines = {"Joining the network", "you chose in the app"};
+        else if (!network_.trial_problem().empty()) lines = {network_.trial_problem(), "Choose again in the app"};
+        else if (network_.has_bluetooth_guest()) lines = {"The app is connected.", "Its code is"};
+        // In the form that Espressif's app reads
+        draw_code(out, "{\"ver\":\"v1\",\"name\":\"" + network_.bluetooth_name() + "\",\"username\":\"wifiprov\",\"pop\":\"" + code + "\",\"transport\":\"ble\"}", "Bluetooth",
+                  lines, code.substr(0, 3) + " " + code.substr(3), network_.bluetooth_name(), {"Back"});
     }
     }
 }

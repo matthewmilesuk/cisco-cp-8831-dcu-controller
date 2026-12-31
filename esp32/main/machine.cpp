@@ -6,6 +6,7 @@
 #include <cstring>
 #include <memory>
 
+#include "bluetooth.h"
 #include "driver/gpio.h"
 #include "driver/spi_master.h"
 #include "esp_eth.h"
@@ -202,10 +203,13 @@ void Board::wifi_mode() {
     esp_wifi_set_mode(hotspot_ ? WIFI_MODE_APSTA : WIFI_MODE_STA);
     if (!wifi_started_) {
         esp_wifi_start();
-        esp_wifi_set_ps(WIFI_PS_NONE);      // it isn't on a battery, and the website is quicker
+        wifi_sleep();
     }
     wifi_started_ = true;
 }
+
+/// Never, as it isn't on a battery and the website is quicker. But Bluetooth has the same radio, and needs the gaps.
+void Board::wifi_sleep() { esp_wifi_set_ps(bluetooth_ ? WIFI_PS_MIN_MODEM : WIFI_PS_NONE); }
 
 void Board::join(const std::string &name, const std::string &password) {
     joined_ = true;
@@ -315,6 +319,31 @@ void Board::open_hotspot(const std::string &, const std::string &) {}
 void Board::close_hotspot() {}
 void Board::scan() {}
 
+#endif
+
+// Bluetooth
+
+#if CONFIG_SOFTKEY_BLUETOOTH || CONFIG_SOFTKEY_PRETEND_BLUETOOTH
+bool Board::has_bluetooth() { return true; }
+void Board::open_bluetooth(const std::string &name, const std::string &code) {
+    bluetooth_ = true;
+#if CONFIG_SOFTKEY_WIFI
+    wifi_sleep();
+#endif
+    ::open_bluetooth(*app_, name, code);
+}
+void Board::close_bluetooth() {
+    bluetooth_ = false;
+    ::close_bluetooth([this] {
+#if CONFIG_SOFTKEY_WIFI
+        wifi_sleep();       // unless it was opened again meanwhile
+#endif
+    });
+}
+#else
+bool Board::has_bluetooth() { return false; }
+void Board::open_bluetooth(const std::string &, const std::string &) {}
+void Board::close_bluetooth() {}
 #endif
 
 // The rest

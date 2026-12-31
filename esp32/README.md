@@ -81,10 +81,17 @@ This wipes whatever the board was running before. To keep a copy: `esptool.py -p
 | Centre key | Keeps this letter now, for two in a row from the same key |
 
 - Only the letter you've just typed is shown. **Show** shows them all.
-- **Other** is for a network that hides its name.
+- **Another network**, at the end of the list, is for one that hides its name.
 - If the password is wrong, **Try again** goes back with what you typed still there.
 - **Phone** opens a hotspot instead. Point your phone's camera at the code to join it, then choose your Wi-Fi on the page that opens.
+- **Bluetooth** is a third way, with a code: see below.
 - Networks that want a user name as well, as in many offices and schools, can't be used. Nor can very old security, such as WEP.
+
+**With Bluetooth:** get Espressif's free app, ESP BLE Provisioning, on an iPhone or Android phone. Press **Bluetooth** on the dial pad, scan its QR code in the app, then choose your Wi-Fi there. If you can't scan it, choose the dial pad's name in the app and type the six digits.
+
+- The code is new and random every time, and only ever on the dial pad's screen. It locks what the phone sends, so someone nearby can't read your Wi-Fi password.
+- Three wrong codes turn it off. So do five minutes, going back, and joining. It's never on unless you ask for it at the dial pad.
+- Only setting up Wi-Fi goes this way. The dial pad can't be used over Bluetooth yet.
 
 To change it later, press **More**, **About**, then **Wi-Fi**. **Password**, beside it, forgets the website's password, after asking for a code. Both can only be done at the dial pad. While you're choosing Wi-Fi, the website and the API see a blank page, not your typing.
 
@@ -133,12 +140,12 @@ It never changes the dial pad's own firmware. It only sends the screen, backligh
 
 ## Testing
 ```
-make -f tests/Makefile && python3 -m unittest discover -s tests -p test_host.py     # on this computer, about 30 seconds
+make -f tests/Makefile && python3 -m unittest discover -s tests -p test_host.py     # on this computer, about two minutes
 tests/build_qemu.sh && python3 -m unittest discover -s tests -p test_qemu.py        # the real firmware, emulated
 build-host/softkey-host 8080 /tmp/softkey                                           # try the website, at http://127.0.0.1:8080
 ```
 
-These need Pillow, OpenCV (to read the QR code), the DejaVu fonts, OpenSSL and zlib. The second needs ESP-IDF's QEMU. If ESP-IDF's own Python has no Pillow, build with it, then run the tests from another terminal.
+These need Pillow, OpenCV (to read the QR code), the DejaVu fonts, OpenSSL and zlib. The second needs ESP-IDF's QEMU. Its Bluetooth test also needs `IDF_PATH`, protobuf and cryptography, or is left out. If ESP-IDF's own Python has no Pillow, build with it, then run the tests from another terminal.
 
 **A real board without a dial pad:** this build has a pretend one, and keeps the console on the USB socket. Its commands are at the top of [`pad_pretend.cpp`](main/pad_pretend.cpp).
 
@@ -162,6 +169,7 @@ idf.py -B build-trial -DSDKCONFIG=build-trial/sdkconfig -DSDKCONFIG_DEFAULTS="sd
 | Finding the W5500 network chip | | | ✓ |
 | Finding Wi-Fi networks, setting up from a phone over the hotspot, joining, the website over Wi-Fi | Pretend | | ✓ |
 | Choosing Wi-Fi and typing its password on the dial pad, and its QR code | ✓ | Pretend Wi-Fi | **Not yet** |
+| Setting up over Bluetooth: its pages, code and limits | ✓ | The real messages, but not by radio | **Not yet** |
 | **A network cable** | Pretend | Emulated | **Not yet** |
 | **A real dial pad over USB** | | | **Not yet** |
 | **A plain N16R8 board, PoE** | | | **Not yet** |
