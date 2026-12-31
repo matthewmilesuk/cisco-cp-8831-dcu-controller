@@ -11,7 +11,7 @@ git clone https://github.com/matthewmilesuk/cisco-cp-8831-dcu-controller softkey
 sudo softkey/linux/install.sh
 ```
 
-This needs root once, to set up the service and allow the dial pad to be used. After that Softkey runs as its own user, called `softkey`, and never as root. Run it again to update. `--uninstall` takes it off and keeps your settings.
+This needs root once, to set up the service and allow the dial pad to be used. After that Softkey runs as its own user, called `softkey`, and never as root. To update it, see [below](#updating). `--uninstall` takes it off and keeps your settings.
 
 ### As a package
 If you'd rather have a package, build one. There isn't one to download yet.
@@ -28,12 +28,34 @@ It puts the same files in the same places, so use one way or the other. If you'v
 | `sudo apt remove softkey` | Takes it off. Your settings and plugins stay. |
 | `sudo apt purge softkey` | Takes everything off, **including your settings and any plugins you added to `/etc/softkey/plugins`**. |
 
+## Updating
+```
+softkey --check-updates     # is there a newer one?
+sudo softkey-update         # install it
+```
+
+**There's nothing to find yet.** The first release comes once Softkey has been tried with a real dial pad. Until then, download the new version and run `install.sh` again, or build and install the package again.
+
+You can also look from the dial pad: press **More**, **About**, then **Check**. To have it look once a day, set `daily_check = true` in the settings. It's off to begin with. When there's a new version, a line on the home page says so. It doesn't turn the light on, and nothing is installed until you run the command.
+
+`softkey-update` says what it will do, then asks. After that it:
+
+1. **Checks it's really ours.** The list of versions is signed, and says exactly what each file should be. Anything else is refused. It never goes back to an older version.
+2. **Keeps the version you have,** in `/var/cache/softkey`.
+3. **Installs the new one** with `apt`. Your settings and plugins stay as they are.
+4. **Watches the service** for a few seconds. If it doesn't stay up, the old version is put back.
+
+If you used `install.sh`, this swaps it for the package, in the same places.
+
+The service itself has no part in this. It can look for a new version, but has no rights to install one. All it sends to GitHub is an ordinary request, with nothing about you or your machine.
+
 ## Using it
 | Key | |
 | :--- | :--- |
 | Centre key | Home: name, address and health |
 | Under the screen | Load, Clock, Timer and More |
 | Numbers, in More | World clock, stopwatch and anything you add |
+| About, in More | Its version, and checking for a newer one |
 
 A solid black note on the home page means something needs you: a service that failed, a disk over 90% full, memory nearly gone, or news from a plugin. New ones turn the light on. In the dark, the first key press only turns the light on.
 
@@ -70,7 +92,7 @@ Plex = plex.example:32400
 Then check it, and start using it:
 
 ```
-sudo /opt/softkey/linux/softkey.py --config /etc/softkey/config.toml --check
+sudo softkey --config /etc/softkey/config.toml --check
 sudo systemctl restart softkey
 ```
 

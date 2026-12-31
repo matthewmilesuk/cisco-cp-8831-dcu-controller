@@ -21,7 +21,7 @@ purge)
         delgroup --quiet --system --only-if-empty dcu 2>/dev/null || true
     fi
     # Settings, any plugins that were added, and what plugins had kept
-    rm -rf /etc/softkey /var/lib/softkey /etc/systemd/system/softkey.service.d
+    rm -rf /etc/softkey /var/lib/softkey /var/cache/softkey /etc/systemd/system/softkey.service.d
     ;;
 *)
     exit 0

@@ -2,7 +2,7 @@
 # machine's name, address and health, plus a clock, timer and stopwatch.
 #
 # After changing it:  sudo systemctl restart softkey
-# To check it first:  /opt/softkey/linux/softkey.py --config /etc/softkey/config.toml --check
+# To check it first:  sudo softkey --config /etc/softkey/config.toml --check
 
 # A newer dial pad may have another USB ID. lsusb will show it.
 # usb_id = "1cbe:0009"
@@ -11,6 +11,11 @@
 dim_after = 15          # minutes before the backlight goes off, or 0 for never
 clock = 24              # or 12
 contrast = 15           # 1 to 30
+
+# Whether to look for a newer version once a day. It only says so: nothing is
+# installed until you run sudo softkey-update.
+[updates]
+daily_check = false
 
 # What each key opens, as "plugin/page". --check lists them all.
 # soft1 to soft3 are under the screen. 1 to 9 are in More.

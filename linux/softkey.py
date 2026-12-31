@@ -2,7 +2,7 @@
 """
 Softkey for Linux: a dial pad as the face of a server.
 
-    python3 linux/softkey.py [--config FILE] [--check]
+    python3 linux/softkey.py [--config FILE] [--check] [--check-updates]
 
 With no settings at all, it shows this machine's name, address and health. It
 does not need root, only permission to use the dial pad. See linux/README.md.
@@ -30,6 +30,7 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 import health       # noqa: E402
 import pages        # noqa: E402
 import plugins      # noqa: E402
+import updates      # noqa: E402
 from cisco_8831_dcu import PID, VID, CiscoDCU       # noqa: E402
 
 log = logging.getLogger('softkey')
@@ -46,6 +47,8 @@ ANSWER_FOR = 5              # seconds that what a volume key did can show over a
 FIND_EVERY = 2              # seconds between looks for a dial pad
 CONFIRM_WITHIN = 15         # seconds to type the code
 NOT_DONE_FOR = 3            # seconds to say that nothing was done
+FIRST_UPDATE_CHECK = 60     # seconds after starting, if the daily check is on
+UPDATES_EVERY = 86400       # seconds, or an hour if GitHub couldn't be reached
 
 
 class BadConfig(Exception):
@@ -69,6 +72,9 @@ class Config:
         self.keys = {**USUAL_KEYS, **{str(k): v for k, v in self._table(values, 'keys').items()}}
         self.plugins = self._table(values, 'plugins')
         self.usb_id = self._usb_id(values.get('usb_id'))
+        self.daily_check = self._table(values, 'updates').get('daily_check', False)
+        if type(self.daily_check) is not bool:
+            raise BadConfig('daily_check should be true or false')
         for slot in self.keys:
             if slot not in SLOTS:
                 raise BadConfig(f'[keys] {slot}: use soft1 to soft3, or 1 to 9')
@@ -200,7 +206,10 @@ class Softkey:
                     self.plugins.append(plugin)
         self.remarks = problems + list(config.remarks(self.plugins))
         self.dcu = None
-        self.route = 'home'         # or 'more', or (plugin, page id)
+        self.route = 'home'         # or 'more', 'about', or (plugin, page id)
+        self.updates = updates.Updates()
+        self.update = 'Press Check to look for a newer version', None      # what to say about it, and the version if there is one
+        self._looking = threading.Lock()
         self.question = None        # a key waiting to be confirmed
         self.health = health.check()
         self.is_dim = False
@@ -218,7 +227,7 @@ class Softkey:
         for plugin in self.plugins:
             if self.config.is_on(plugin):
                 plugin.start(self.config.settings(plugin))
-        for work in (self._watch_unit, self._watch_health):
+        for work in (self._watch_unit, self._watch_health, *([self._watch_updates] if self.config.daily_check else [])):
             threading.Thread(target=work, daemon=True).start()
         try:
             next_tick = 0
@@ -282,6 +291,25 @@ class Softkey:
         while not self._stopping.wait(HEALTH_EVERY):
             self.events.put(('health', health.check()))
 
+    def _watch_updates(self):
+        wait = FIRST_UPDATE_CHECK
+        while not self._stopping.wait(wait):
+            wait = UPDATES_EVERY if self._look_for_update() else 3600
+
+    def _look_for_update(self):
+        """On a thread of its own. False if GitHub couldn't be reached."""
+        with self._looking:
+            self.events.put(('update', ('Looking', self.update[1])))
+            said, version = 'You have the latest version', None
+            try:
+                if new := self.updates.look():
+                    said, version = f'{new.version} is ready. To install it:', new.version
+            except updates.Problem as e:
+                said = str(e)
+            log.info('Updates: %s', f'{version} is ready. To install it: sudo softkey-update' if version else said)
+        self.events.put(('update', (said, version)))
+        return said != updates.UNREACHABLE
+
     def handle(self, event):
         if event is None:
             return
@@ -296,6 +324,8 @@ class Softkey:
             if value['problems'] and value['problems'] != self.health['problems']:
                 self.wake()
             self.health = value
+        elif kind == 'update':
+            self.update = value
         elif kind == 'key':
             self.press(value)
 
@@ -386,6 +416,13 @@ class Softkey:
             self.go('more')
         elif self.route == 'more' and key == 'soft1':
             self.go('home')
+        elif self.route == 'more' and key == 'soft4':
+            self.go('about')
+        elif self.route == 'about':
+            if key == 'soft1':
+                self.go('more')
+            elif key == 'soft2' and not self._looking.locked():
+                threading.Thread(target=self._look_for_update, daemon=True).start()
         elif key in SLOTS and key.isdigit() == (self.route == 'more') and self.page_on(key):
             self.go(self.page_on(key))
 
@@ -447,7 +484,9 @@ class Softkey:
         note = answering.alert if answering and time.monotonic() < until else None
         if self.route == 'more':
             tiles = [{'text': self.name_on(str(n))} for n in range(1, 10)]
-            return pages.draw({'tiles': tiles}, ['Back', '', '', ''], note)
+            return pages.draw({'tiles': tiles}, ['Back', '', '', 'About'], note)
+        if self.route == 'about':
+            return pages.draw(self.about(), ['Back', 'Check'], note)
         plugin, page = self.route
         content = plugin.pages.get(page)
         if content is None:
@@ -458,13 +497,18 @@ class Softkey:
             log.warning('%s: could not draw its page: %s', plugin.name, e)
             return pages.draw({'title': plugin.name, 'lines': ['Could not draw this page']}, ['Back'])
 
+    def about(self):
+        said, version = self.update
+        how = 'sudo softkey-update' if updates.IS_INSTALLED else 'git pull'
+        return {'title': 'Softkey', 'detail': updates.VERSION, 'lines': [*pages.wrap(said), *([how] if version else [])]}
+
     def home(self):
         notes = self.health['problems'] + [p.alert for p in self.plugins if p.alert]
         notes += [f'{p.name} stopped' for p in self.plugins if p.problem]
         note = f'{notes[0]} +{len(notes) - 1}' if len(notes) > 1 else notes[0] if notes else None
         clock = time.strftime('%H:%M') if self.config.hours == '24' else time.strftime('%I:%M %p').lstrip('0')
         content = {'title': self.health['name'], 'detail': clock, 'big': self.health['address'],
-                   'lines': [' '] if note else [self.health['remark']]}
+                   'lines': [' '] if note else [self.health['remark'], *([f'Softkey {self.update[1]} is ready: see More, About'] if self.update[1] else [])]}
         return pages.draw(content, [self.name_on(slot) for slot in SLOTS[:3]] + ['More'], note)
 
 
@@ -474,11 +518,29 @@ def usual_config():
     return next((str(path) for path in (mine, Path('/etc/softkey/config.toml')) if path.is_file()), None)
 
 
+def check_updates(source):
+    try:
+        new = source.look()
+    except updates.NothingYet as e:
+        return print(e)
+    except updates.Problem as e:
+        sys.exit(str(e))
+    if not new:
+        return print(f'You have the latest version, {source.installed}.')
+    print(f'Softkey {new.version} is ready. You have {source.installed}.')
+    if new.notes:
+        print(new.notes)
+    print('To install it:', 'sudo softkey-update' if updates.IS_INSTALLED else 'git pull')
+
+
 def main():
     parser = argparse.ArgumentParser(description='Softkey for Linux: a dial pad as the face of a server')
     parser.add_argument('--config', help='settings file (usually ~/.config/softkey/config.toml, then /etc/softkey/config.toml)')
     parser.add_argument('--check', action='store_true', help='check the settings and plugins, then stop')
+    parser.add_argument('--check-updates', action='store_true', help='look for a newer version, then stop')
     options = parser.parse_args()
+    if options.check_updates:
+        return check_updates(updates.Updates())
     logging.basicConfig(level=logging.INFO, format='%(message)s')
     try:
         app = Softkey(Config(options.config or usual_config()))

@@ -14,19 +14,20 @@ settings=/etc/softkey
 rule=/etc/udev/rules.d/60-softkey.rules
 service=/etc/systemd/system/softkey.service
 ping=/etc/sysctl.d/60-softkey.conf
+commands="/usr/bin/softkey /usr/sbin/softkey-update"
 
 [ "$(id -u)" = 0 ] || { echo "Please run this with sudo."; exit 1; }
 command -v systemctl >/dev/null || { echo "This needs systemd. You can still run linux/softkey.py yourself."; exit 1; }
 
 if [ "$(dpkg-query -W -f '${db:Status-Status}' softkey 2>/dev/null)" = installed ]; then
-    echo "Softkey was installed from a package. Use apt to update or remove it."
+    echo "Softkey was installed from a package. To update it: sudo softkey-update. To remove it: sudo apt remove softkey."
     exit 1
 fi
 
 if [ "${1:-}" = --uninstall ]; then
     systemctl disable --now softkey 2>/dev/null || true
-    rm -f "$service" "$rule" "$ping"
-    rm -rf "$app"
+    rm -f "$service" "$rule" "$ping" $commands
+    rm -rf "$app" /var/cache/softkey
     systemctl daemon-reload
     if command -v udevadm >/dev/null; then udevadm control --reload 2>/dev/null || true; fi
     if getent passwd softkey >/dev/null; then deluser --quiet --system softkey; fi
@@ -39,7 +40,7 @@ fi
 command -v apt-get >/dev/null || { echo "This installer is for Debian and its relatives. See linux/README.md to do it by hand."; exit 1; }
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-    procps python3 python3-pil python3-usb fonts-dejavu-extra adduser iproute2 iputils-ping netcat-openbsd curl
+    procps python3 python3-pil python3-usb fonts-dejavu-extra adduser iproute2 iputils-ping netcat-openbsd curl openssl ca-certificates
 python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' || { echo "This needs Python 3.11 or later, so Debian 12, Ubuntu 24.04 or newer."; exit 1; }
 
 getent group dcu >/dev/null || addgroup --quiet --system dcu
@@ -62,6 +63,8 @@ chown -R root:root "$app.new"
 chmod -R u=rwX,go=rX "$app.new"
 rm -rf "$app"
 mv "$app.new" "$app"
+ln -sf "$app/linux/softkey.py" /usr/bin/softkey
+ln -sf "$app/linux/update.py" /usr/sbin/softkey-update
 
 # Softkey can read its settings and plugins, but not change them
 mkdir -p "$settings/plugins"
@@ -87,3 +90,4 @@ echo
 echo "Softkey is running. Plug in the dial pad if you haven't yet."
 echo "  Settings:       $settings/config.toml"
 echo "  What it says:   journalctl -u softkey"
+echo "  To update it:   sudo softkey-update"

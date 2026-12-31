@@ -4,7 +4,8 @@
 //       Makes a new key, once, and prints the public half to build into each version.
 //   swift tools/updates.swift sign PRIVATE_KEY_FILE RELEASE_FOLDER
 //       RELEASE_FOLDER has the files and a release.json that says what they are:
-//         { "mac": { "version": "0.6.0", "file": "Softkey-0.6.0.dmg", "needs": "26.0", "notes": "What's new" } }
+//         { "mac": { "version": "0.6.0", "file": "Softkey-0.6.0.dmg", "needs": "26.0", "notes": "What's new" },
+//           "linux": { "version": "0.4.0", "file": "softkey_0.4.0_all.deb", "notes": "What's new" } }
 //       It adds softkey-updates.json and softkey-updates.json.sig. Put those two and the files on the release.
 //
 // Keep the private key out of this repository, and backed up. Anyone who has it can put anything on
