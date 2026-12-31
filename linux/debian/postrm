@@ -1,0 +1,31 @@
+#!/bin/sh
+set -e
+ping=/etc/sysctl.d/60-softkey.conf
+
+case "$1" in
+remove)
+    rm -rf /opt/softkey
+    if [ -f "$ping" ]; then
+        # Back to nobody but root, unless it has been changed since
+        ours=$(sed 's/.*= //' "$ping")
+        if [ "$(tr -s '[:space:]' ' ' < /proc/sys/net/ipv4/ping_group_range)" = "$ours " ]; then
+            sysctl -q -w net.ipv4.ping_group_range="1 0" || true
+        fi
+        rm -f "$ping"
+    fi
+    ;;
+purge)
+    if getent passwd softkey >/dev/null; then deluser --quiet --system softkey 2>/dev/null || userdel softkey || true; fi
+    # Kept if it was here first, or you have put someone in it
+    if [ -e /etc/softkey/.made-dcu ] && getent group dcu >/dev/null; then
+        delgroup --quiet --system --only-if-empty dcu 2>/dev/null || true
+    fi
+    # Settings, and any plugins that were added
+    rm -rf /etc/softkey /etc/systemd/system/softkey.service.d
+    ;;
+*)
+    exit 0
+    ;;
+esac
+if [ -d /run/systemd/system ]; then systemctl daemon-reload || true; fi
+if command -v udevadm >/dev/null; then udevadm control --reload || true; fi

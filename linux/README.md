@@ -13,6 +13,21 @@ sudo softkey/linux/install.sh
 
 This needs root once, to set up the service and allow the dial pad to be used. After that Softkey runs as its own user, called `softkey`, and never as root. Run it again to update. `--uninstall` takes it off and keeps your settings.
 
+### As a package
+If you'd rather have a package, build one. There isn't one to download yet.
+
+```
+softkey/linux/build-deb.sh
+sudo apt install ./softkey/build/softkey_*_all.deb
+```
+
+It puts the same files in the same places, so use one way or the other. If you've used `install.sh` before, the package takes over and keeps your settings. If you've changed the settings, it may ask which file you want: keep yours.
+
+| | |
+| :--- | :--- |
+| `sudo apt remove softkey` | Takes it off. Your settings and plugins stay. |
+| `sudo apt purge softkey` | Takes everything off, **including your settings and any plugins you added to `/etc/softkey/plugins`**. |
+
 ## Using it
 | Key | |
 | :--- | :--- |

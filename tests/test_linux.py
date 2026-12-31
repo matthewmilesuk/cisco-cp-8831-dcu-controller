@@ -3,6 +3,9 @@ import base64
 import json
 import os
 import queue
+import re
+import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -447,6 +450,49 @@ unused devices: <none>
         self.write('zfs/tank/state', 'DEGRADED\n')
         self.folder.joinpath('mdstat').mkdir()      # cannot be read
         self.assertIn('Pool tank is degraded', health.check()['problems'])
+
+
+@unittest.skipUnless(shutil.which('dpkg-deb'), 'needs dpkg-deb')
+class PackageTest(unittest.TestCase):
+    """What is in the package. Installing it needs root, so that is not done here."""
+
+    @classmethod
+    def setUpClass(cls):
+        folder = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(folder.cleanup)
+        cls.root = Path(folder.name) / 'root'
+        subprocess.run([HERE.parent / 'linux/build-deb.sh', folder.name], check=True, stdout=subprocess.DEVNULL)
+        package, = Path(folder.name).glob('*.deb')
+        cls.listing = subprocess.run(['dpkg-deb', '-c', package], check=True, capture_output=True, text=True).stdout
+        subprocess.run(['dpkg-deb', '-R', package, cls.root], check=True)
+        cls.installer = (HERE.parent / 'linux/install.sh').read_text()
+
+    def test_same_files_as_the_installer(self):
+        for ours, theirs in (('linux/60-softkey.rules', 'etc/udev/rules.d/60-softkey.rules'), ('linux/softkey.service', 'etc/systemd/system/softkey.service'),
+                             ('linux/config.example.toml', 'etc/softkey/config.toml'), ('linux/softkey.py', 'opt/softkey/linux/softkey.py'),
+                             ('cisco_8831_dcu.py', 'opt/softkey/cisco_8831_dcu.py'), ('plugins/basics/clock/plugin.sh', 'opt/softkey/plugins/basics/clock/plugin.sh')):
+            self.assertEqual((HERE.parent / ours).read_bytes(), (self.root / theirs).read_bytes(), theirs)
+        self.assertNotIn('__pycache__', self.listing)
+        for line in self.listing.splitlines():
+            self.assertIn(' root/root ', line)
+        self.assertRegex(self.listing, r'-rw-r----- .* \./etc/softkey/config\.toml')
+
+    def test_settings_are_kept(self):
+        self.assertIn('/etc/softkey/config.toml', (self.root / 'DEBIAN/conffiles').read_text().split())
+
+    def test_needs_what_the_installer_installs(self):
+        wanted = re.search(r'--no-install-recommends \\\n(.*)', self.installer)[1].split()
+        depends = re.search(r'^Depends: (.*)', (self.root / 'DEBIAN/control').read_text(), re.M)[1]
+        self.assertLessEqual(set(wanted), {part.split()[0] for part in depends.split(', ')})
+
+    def test_same_ping_setting_as_the_installer(self):
+        def ping(script):
+            return re.search(r'^# Some systems let nobody.*?^fi$', script, re.M | re.S)[0]
+        self.assertEqual(ping((self.root / 'DEBIAN/postinst').read_text()), ping(self.installer))
+
+    def test_scripts_are_sound(self):
+        for name in ('preinst', 'postinst', 'prerm', 'postrm'):
+            subprocess.run(['sh', '-n', self.root / 'DEBIAN' / name], check=True)
 
 
 if __name__ == '__main__':

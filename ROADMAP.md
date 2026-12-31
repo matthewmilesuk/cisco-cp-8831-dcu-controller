@@ -27,7 +27,7 @@ V01, V02 and V03 units are on their way. For each one:
 - [ ] Try it for real on a server and a Raspberry Pi
 - [x] Confirm steps: a plugin can have Softkey ask for a code before a key does anything disruptive
 - [ ] A plugin that uses them, such as for restarting a service
-- [ ] A proper package for Debian and Raspberry Pi OS
+- [x] A proper package for Debian and Raspberry Pi OS, which you build yourself for now
 - [x] More health checks: ZFS pools, software RAID and temperatures
 - [ ] Settings from another computer, without editing a file
 

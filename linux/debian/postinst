@@ -1,0 +1,40 @@
+#!/bin/sh
+set -e
+[ "$1" = configure ] || exit 0
+
+ping=/etc/sysctl.d/60-softkey.conf
+
+if ! getent group dcu >/dev/null; then
+    addgroup --quiet --system dcu
+    touch /etc/softkey/.made-dcu        # so purge only removes the group if it came from here
+fi
+getent passwd softkey >/dev/null || adduser --quiet --system --group --no-create-home --home /nonexistent softkey
+
+# Some systems let nobody but root use ping. Where that is so, allow it for Softkey and no one else.
+if [ "$(tr -s '[:space:]' ' ' < /proc/sys/net/ipv4/ping_group_range)" = "1 0 " ]; then
+    group=$(getent group softkey | cut -d: -f3)
+    echo "net.ipv4.ping_group_range = $group $group" > "$ping"
+    sysctl -q -p "$ping" || echo "Could not allow ping. Give servers a port or web address instead."
+fi
+
+# Softkey can read its settings and plugins, but not change them
+chown root:softkey /etc/softkey
+chmod 750 /etc/softkey
+if [ -f /etc/softkey/config.toml ]; then
+    chown root:softkey /etc/softkey/config.toml
+    chmod 640 /etc/softkey/config.toml
+fi
+
+if command -v udevadm >/dev/null; then
+    udevadm control --reload || true
+    udevadm trigger --subsystem-match=usb || true
+fi
+if [ -e /opt/softkey/.new ]; then
+    systemctl enable --quiet softkey || true
+    rm -f /opt/softkey/.new
+fi
+# Not when building an image, where systemd is not running
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload || true
+    if systemctl --quiet is-enabled softkey; then systemctl restart softkey || true; fi
+fi
