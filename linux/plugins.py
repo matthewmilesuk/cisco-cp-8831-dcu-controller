@@ -50,7 +50,10 @@ class Plugin:
             self.settings = {setting['key']: setting for setting in manifest.get('settings', [])}
             self.is_script = 'script' in manifest
             self._command = javascript(self.folder) if self.is_script else [str(part) for part in manifest['run']]
-            self.everywhere = [key for key in manifest.get('everywhere', []) if key in EVERYWHERE]
+            wanted = manifest.get('everywhere', [])
+            # Either a list of keys, or those keys and the setting that has to be filled in first
+            self.everywhere_needs = wanted.get('needs') if isinstance(wanted, dict) else None
+            self.everywhere = [key for key in (wanted['keys'] if isinstance(wanted, dict) else wanted) if key in EVERYWHERE]
         except (OSError, ValueError, KeyError, TypeError) as e:
             raise BadPlugin(f'{self.folder}: plugin.json is missing or not right ({e!r})') from e
         if not isinstance(self.id, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', self.id):

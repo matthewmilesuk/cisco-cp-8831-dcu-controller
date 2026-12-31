@@ -95,5 +95,32 @@ The app does the asking, so it looks and works the same everywhere and a plugin 
 6. If they're wrong, time runs out, or the question for that key is no longer the same, send nothing. Say so for about 3 seconds, and keep other keys from the plugin during that time so a late digit isn't taken as a new key press. Wait for both digits before saying they're wrong, for the same reason.
 7. Drop the question if the person leaves the page, or the plugin goes home, stops or restarts.
 
+## In JavaScript
+A plugin can be one JavaScript file instead of a program. Then the same folder works on Linux, and soon on the Mac and the ESP32. On Linux it needs Node (`sudo apt install nodejs`). Leave out `run` and add:
+
+```json
+"script": "plugin.js",
+"hosts": ["api.example.com", "setting:address"]
+```
+
+`hosts` is the only places it may go. `setting:address` means whatever is in that setting. To have the volume or mute keys from any page, add `"everywhere": { "keys": ["volumeUp", "volumeDown"], "needs": "player" }`, where `needs` is a setting that has to be filled in first.
+
+The script runs once, and has only these:
+
+| | |
+| :--- | :--- |
+| `settings` | Your settings, as text |
+| `show(page, content)` `alert(text, {sound})` `home()` `log(text)` | The same as the messages above |
+| `on("refresh", (page, {hours}) => …)` | It wants that page now |
+| `on("key", (key, page, {confirmed}) => …)` | `page` is null for a key from another page |
+| `on("stop", () => …)` | Time to finish |
+| `await http(url, {method, headers, body, timeout})` | Gives `status`, `headers`, `text` and `json()` |
+| `await connect(host, port, seconds)` `await ping(host, seconds)` | true or false |
+| `every(seconds, fn)` `after(seconds, fn)` `cancel(id)` | Timers |
+| `time(zone)` | `hour`, `minute`, `second`, `day`, `date`, `weekday`, `month` and `year` |
+| `store.get(key)` `store.set(key, text)` | Small values, kept across restarts |
+
+Limits: 1 MB of memory, 2 seconds without a break, 64 KB of script, 256 KB in a reply and four requests at once. `import` and `eval` aren't there. [`optional/home-assistant`](optional/home-assistant) is a full example.
+
 ## Trust
 A plugin is an ordinary program with the same access as any other app you run. The app shows what a plugin says it uses, but can't check it. New ones start switched off. Read them before you turn them on.

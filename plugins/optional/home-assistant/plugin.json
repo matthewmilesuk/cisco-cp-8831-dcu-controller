@@ -7,7 +7,7 @@
   "symbol": "house",
   "script": "plugin.js",
   "hosts": ["setting:address"],
-  "everywhere": ["volumeUp", "volumeDown", "mute"],
+  "everywhere": { "keys": ["volumeUp", "volumeDown", "mute"], "needs": "player" },
   "pages": [{ "id": "house", "name": "House", "refresh": 5 }],
   "settings": [
     { "key": "address", "label": "Address", "kind": "text", "hint": "For example, http://homeassistant.local:8123" },

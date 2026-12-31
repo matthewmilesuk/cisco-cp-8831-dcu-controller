@@ -179,7 +179,7 @@ async function http(address, { method = 'GET', headers = {}, body, timeout = 10 
         const parts = []
         let size = 0
         for await (const part of reply.body ?? []) {
-            if ((size += part.length) > REPLY) end(`Stopped: ${url.host} sent more than 256 KB`)
+            if ((size += part.length) > REPLY) throw new Error('The reply was over 256 KB')
             parts.push(part)
         }
         return { status: reply.status, headers: Object.fromEntries(reply.headers), text: Buffer.concat(parts).toString() }

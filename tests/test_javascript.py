@@ -177,8 +177,10 @@ class JavaScriptTest(unittest.TestCase):
         self.stops('after(0.05, async () => { await null; while (true) {} })', '2 seconds')
         self.stops('const kept = []; every(0.05, () => kept.push(Array.from({ length: 20000 }, (_, i) => i + 0.5)))', '1 MB')
         self.stops('/*' + 'x' * 70_000 + '*/', '64 KB')
-        self.stops(f'http("http://127.0.0.1:{port}/big")', '256 KB', hosts=['127.0.0.1'])
         self.stops(f'for (let i = 0; i < 5; i++) http("http://127.0.0.1:{port}/slow")', 'more than 4', hosts=['127.0.0.1'])
+
+    def test_a_huge_reply_is_only_refused(self):
+        self.says(f'http("http://127.0.0.1:{self.web()}/big").catch(e => log(e.message))', 'The reply was over 256 KB', hosts=['127.0.0.1'])
 
     def test_mistakes_do_not_stop_it(self):
         plugin, hear = self.start('''
@@ -207,13 +209,14 @@ class JavaScriptTest(unittest.TestCase):
 class EverywhereTest(unittest.TestCase):
     """Keys that a plugin asks for from any page"""
 
-    def app(self, config=''):
+    def app(self, config='', everywhere=('volumeUp', 'ok', 'nonsense')):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         inside = Path(folder.name) / 'plugins/loud'
         inside.mkdir(parents=True)
         (inside / 'plugin.json').write_text(json.dumps(
-            {'id': 'loud', 'name': 'Loud', 'run': ['cat'], 'pages': [{'id': 'p'}], 'everywhere': ['volumeUp', 'ok', 'nonsense']}))
+            {'id': 'loud', 'name': 'Loud', 'run': ['cat'], 'pages': [{'id': 'p'}], 'settings': [{'key': 'player', 'label': 'Player', 'kind': 'text'}],
+             'everywhere': everywhere}))
         path = Path(folder.name) / 'config.toml'
         path.write_text('[plugins.loud]\non = true\n' + config)
         app = softkey.Softkey(softkey.Config(path))
@@ -223,6 +226,19 @@ class EverywhereTest(unittest.TestCase):
         app.sent = []
         app.loud.send = app.sent.append
         return app
+
+    def test_only_once_its_setting_is_filled_in(self):
+        wanted = {'keys': ['volumeUp'], 'needs': 'player'}
+        self.assertFalse(self.app(everywhere=wanted).config.has_everywhere(self.app(everywhere=wanted).loud, 'volumeUp'))
+        app = self.app('player = "one"', wanted)
+        app.press('volumeUp')
+        self.assertEqual(len(app.sent), 1)
+
+    def test_not_while_a_question_is_up(self):
+        app = self.app()
+        app.question = softkey.Question(app.loud, 'p', 'soft2', 'Sure?')
+        app.press('volumeUp')
+        self.assertEqual(app.sent, [])
 
     def test_from_any_page_even_in_the_dark(self):
         app = self.app()

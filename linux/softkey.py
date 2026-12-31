@@ -113,6 +113,9 @@ class Config:
 
     def has_everywhere(self, plugin, key):
         """Whether it gets this key from any page. You can refuse with everywhere = false."""
+        needs = plugin.everywhere_needs
+        if needs and not self.settings(plugin).get(needs, '').strip():
+            return False
         return key in plugin.everywhere and self.is_on(plugin) and self.chosen(plugin).get('everywhere', True) is True
 
     def remarks(self, found):
@@ -359,7 +362,8 @@ class Softkey:
     def press(self, key):
         was_dim = self.is_dim
         self.wake()
-        for plugin in self.plugins:
+        self.check_question()
+        for plugin in self.plugins if not self.question else []:
             if plugin.is_running and self.config.has_everywhere(plugin, key):
                 self._answering = plugin, time.monotonic() + ANSWER_FOR
                 return plugin.send({'type': 'key', 'page': None, 'key': key})
@@ -367,7 +371,6 @@ class Softkey:
             return          # the first press only lights it, so nothing is pressed blind
         if key == 'ok':
             return self.go('home')
-        self.check_question()
         if self.question:
             return self.answer(key)
         if isinstance(self.route, tuple):
