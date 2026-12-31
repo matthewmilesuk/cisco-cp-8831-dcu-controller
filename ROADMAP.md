@@ -26,7 +26,8 @@ V01, V02 and V03 units are on their way. For each one:
 - [ ] Write up what differs between versions
 
 ## Next: more for servers
-- [ ] Try it for real on a server and a Raspberry Pi
+- [x] Try it on a real Debian server, with a pretend dial pad
+- [ ] Try it on a Raspberry Pi
 - [x] Confirm steps: a plugin can have Softkey ask for a code before a key does anything disruptive
 - [ ] A plugin that uses them, such as for restarting a service
 - [x] A proper package for Debian and Raspberry Pi OS, which you build yourself for now
