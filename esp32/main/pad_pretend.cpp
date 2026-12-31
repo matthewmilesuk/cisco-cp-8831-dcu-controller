@@ -1,7 +1,7 @@
 // Stands in for the dial pad when there isn't one. It only knows what the real packets tell it.
 // Lines on the console:
 //   key 5            presses a key, and "unplug" and "plug" move its cable
-//   screen           prints what it shows, in hex
+//   screen           prints what it shows, in hex, but not while a real Wi-Fi password is being typed
 //   health           memory, temperature and so on
 //   networks         how many Wi-Fi networks were found, without naming them
 //   rest             Wi-Fi and hotspot off, and still off after a restart. "wake" undoes it, from the next restart.
@@ -104,7 +104,11 @@ static void run(void *) {
             line = trim(line);
             if (starts_with(line, "key ")) {
                 uint8_t packet[64] = {0x30, 0, 8, 0, uint8_t(key_code(line.substr(4))), 0, 1};
-                if (auto key = plugged ? keys.read(packet, 64, platform::now_ms()) : std::nullopt) app->key_pressed(*key);
+                if (auto key = plugged ? keys.read(packet, 64, platform::now_ms()) : std::nullopt) app->key_pressed(key->key);
+#if !CONFIG_SOFTKEY_PRETEND_WIFI
+            } else if (line == "screen" && frame->typing) {
+                printf("screen hidden, as someone is typing a real Wi-Fi password\n");
+#endif
             } else if (line == "screen") {
                 printf("screen %d %s\n", pad->lit, hex({reinterpret_cast<char *>(pad->bitmap.bytes.data()), pad->bitmap.bytes.size()}).c_str());
             } else if (line == "unplug" || line == "plug") {

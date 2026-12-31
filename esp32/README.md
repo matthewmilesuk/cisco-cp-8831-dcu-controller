@@ -3,7 +3,7 @@ Runs the dial pad entirely by itself. No server and no computer: just the dial p
 
 ![The website on a phone: the dial pad with working keys, the list of plugins, and a plugin being looked at before it's added](images/website.png)
 
-> **Where it's up to:** early. On a real ESP32-S3-ETH it starts, finds Wi-Fi networks, opens its set-up hotspot, runs plugins, and stores an update and goes back from a bad one. That was all with a *pretend* dial pad. **It hasn't yet been tried with a real dial pad, a network cable or a home Wi-Fi network.** The [full list](#what-has-been-tested) is below.
+> **Where it's up to:** early. On a real ESP32-S3-ETH, version 0.1.0 was set up from a phone, joined a home Wi-Fi network and showed its website. It also ran plugins, and stored an update and went back from a bad one. That was all with a *pretend* dial pad. **It hasn't yet been tried with a real dial pad or a network cable.** The [full list](#what-has-been-tested) is below.
 
 ## What it does
 - **A page of its own:** its name, address and the time, with a clock, timer, stopwatch and world clock out of the box.
@@ -49,7 +49,7 @@ You need [ESP-IDF 5.5](https://docs.espressif.com/projects/esp-idf/en/v5.5/esp32
 ```
 . $IDF_PATH/export.sh
 cd esp32
-./fetch.sh                      # QuickJS-ng, littlefs and Monocypher, each checked against a known checksum
+./fetch.sh                      # QuickJS-ng and three small libraries, each checked against a known checksum
 idf.py set-target esp32s3
 idf.py build
 idf.py -p PORT flash
@@ -60,13 +60,35 @@ If it can't connect, hold **BOOT**, press and let go of **RESET**, then let go o
 This wipes whatever the board was running before. To keep a copy: `esptool.py -p PORT read_flash 0 0x1000000 backup.bin`. Treat that file as private, as it can hold your Wi-Fi password.
 
 ## Setting it up
-1. **Get it on the network.** With a cable, do nothing. Otherwise the dial pad shows a hotspot's name and password. Join it with your phone, choose your Wi-Fi, and put its password in.
+1. **Get it on the network.** With a cable, do nothing. Otherwise the dial pad lists the Wi-Fi networks nearby: see [below](#wi-fi-from-the-dial-pad).
 2. **Open the address on the dial pad's screen** in a web browser.
 3. **Set a password.** A code appears on the dial pad, to show that it's you who has it.
 
-To do it again, press **More**, then **About** on the dial pad. **Wi-Fi** opens the hotspot, and **Password** forgets the website's password. Both ask for a code first, and can only be done at the dial pad.
+### Wi-Fi from the dial pad
+![Six of the dial pad's pages: a list of networks, typing a password, choosing a symbol, a wrong password, a QR code for a phone, and the address once it has joined](images/wifi.png)
 
-If it can't join your Wi-Fi for a minute, the hotspot comes back, but it keeps the network you saved and carries on trying. A new network that doesn't work never replaces one that did.
+**Up** and **Down** move through the list, and the **centre key** chooses. Then type the password as on an old phone:
+
+| Key | Gives |
+| :--- | :--- |
+| 2 to 9 | Its letters, then its number. Press 2 twice for `b`. |
+| 1 | `. , - _ @ ! ? ' " / : ( )` then 1 |
+| 0 | A space, then 0 |
+| # | `# $ % & * + = ; < > [ ] { } \ \| ^ ~` and `` ` `` |
+| * | Changes between abc, ABC and 123 |
+| Hold a key | Its number, straight away |
+| Up, Down | Move back and forward |
+| Centre key | Keeps this letter now, for two in a row from the same key |
+
+- Only the letter you've just typed is shown. **Show** shows them all.
+- **Other** is for a network that hides its name.
+- If the password is wrong, **Try again** goes back with what you typed still there.
+- **Phone** opens a hotspot instead. Point your phone's camera at the code to join it, then choose your Wi-Fi on the page that opens.
+- Networks that want a user name as well, as in many offices and schools, can't be used. Nor can very old security, such as WEP.
+
+To change it later, press **More**, **About**, then **Wi-Fi**. **Password**, beside it, forgets the website's password, after asking for a code. Both can only be done at the dial pad. While you're choosing Wi-Fi, the website and the API see a blank page, not your typing.
+
+If your Wi-Fi can't be reached for a minute, the list comes back, and Softkey carries on trying the network it has. A new one that doesn't work never replaces one that did.
 
 ## Keeping it safe
 - **The website is plain http.** Someone else on your network could read what you type, including the password. Use one you don't use anywhere else. **Never open it to the internet.**
@@ -116,7 +138,7 @@ tests/build_qemu.sh && python3 -m unittest discover -s tests -p test_qemu.py    
 build-host/softkey-host 8080 /tmp/softkey                                           # try the website, at http://127.0.0.1:8080
 ```
 
-These need Pillow, the DejaVu fonts, OpenSSL and zlib. The second needs ESP-IDF's QEMU. If ESP-IDF's own Python has no Pillow, build with it, then run the tests from another terminal.
+These need Pillow, OpenCV (to read the QR code), the DejaVu fonts, OpenSSL and zlib. The second needs ESP-IDF's QEMU. If ESP-IDF's own Python has no Pillow, build with it, then run the tests from another terminal.
 
 **A real board without a dial pad:** this build has a pretend one, and keeps the console on the USB socket. Its commands are at the top of [`pad_pretend.cpp`](main/pad_pretend.cpp).
 
@@ -130,17 +152,21 @@ idf.py -B build-trial -DSDKCONFIG=build-trial/sdkconfig -DSDKCONFIG_DEFAULTS="sd
 | Pages, keys, questions, alerts | ✓ | ✓ | Some |
 | Plugins, and their limits | ✓ | ✓ | ✓ |
 | Home Assistant and Servers, against stand-ins | ✓ | Home Assistant | |
-| Website: password, login, adding a plugin | ✓ | ✓ | Through the console |
+| Website: password, login | ✓ | ✓ | ✓ |
+| Adding a plugin from a file | ✓ | ✓ | Through the console |
 | Adding from an https link | | ✓ | |
 | Settings kept through a restart | ✓ | ✓ | ✓ |
 | Storing an update, keeping it, going back | | | ✓ |
 | Sending an update through the website | | Refusals only | |
 | Checking GitHub for updates, with a stand-in | ✓ | | |
 | Finding the W5500 network chip | | | ✓ |
-| Finding Wi-Fi networks, opening the hotspot | Pretend | | ✓ |
-| **Joining Wi-Fi, using the hotspot, a network cable, internet time** | Pretend | Cable | **Not yet** |
+| Finding Wi-Fi networks, setting up from a phone over the hotspot, joining, the website over Wi-Fi | Pretend | | ✓ |
+| Choosing Wi-Fi and typing its password on the dial pad, and its QR code | ✓ | Pretend Wi-Fi | **Not yet** |
+| **A network cable** | Pretend | Emulated | **Not yet** |
 | **A real dial pad over USB** | | | **Not yet** |
 | **A plain N16R8 board, PoE** | | | **Not yet** |
 
+The QR code is read back by a test, but no phone has been pointed at one on a real screen.
+
 ## Credits
-The screen's letters are [DejaVu Sans Condensed Bold](https://dejavu-fonts.github.io), whose [licence](https://dejavu-fonts.github.io/License.html) allows it. Plugins run in [QuickJS-ng](https://github.com/quickjs-ng/quickjs) (MIT). Storage is [littlefs](https://github.com/littlefs-project/littlefs) (BSD) through [esp_littlefs](https://github.com/joltwallet/esp_littlefs) (MIT). Signatures are checked with [Monocypher](https://monocypher.org) (public domain). Time zones come from the [IANA list](https://www.iana.org/time-zones). The ESP32-S3-ETH's pins are from [Waveshare's circuit diagram](https://files.waveshare.com/wiki/ESP32-S3-ETH/ESP32-S3-ETH-Schematic.pdf).
+The screen's letters are [DejaVu Sans Condensed Bold](https://dejavu-fonts.github.io), whose [licence](https://dejavu-fonts.github.io/License.html) allows it. Plugins run in [QuickJS-ng](https://github.com/quickjs-ng/quickjs) (MIT). Storage is [littlefs](https://github.com/littlefs-project/littlefs) (BSD) through [esp_littlefs](https://github.com/joltwallet/esp_littlefs) (MIT). QR codes are made by [Nayuki's generator](https://www.nayuki.io/page/qr-code-generator-library) (MIT). Signatures are checked with [Monocypher](https://monocypher.org) (public domain). Time zones come from the [IANA list](https://www.iana.org/time-zones). The ESP32-S3-ETH's pins are from [Waveshare's circuit diagram](https://files.waveshare.com/wiki/ESP32-S3-ETH/ESP32-S3-ETH-Schematic.pdf).

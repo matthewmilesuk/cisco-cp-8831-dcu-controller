@@ -1,5 +1,5 @@
 set(core ${CMAKE_CURRENT_LIST_DIR}/../core)
-set(parts app json network packets pages plugin script text updates web web_address zones)
+set(parts app json network packets pages plugin script text typing updates web web_address wifi_setup zones)
 list(TRANSFORM parts PREPEND ${core}/)
 list(TRANSFORM parts APPEND .cpp)
 set(built_in ${CMAKE_CURRENT_BINARY_DIR}/built_in.cpp)
@@ -12,7 +12,7 @@ else()
 endif()
 
 idf_component_register(SRCS ${srcs} INCLUDE_DIRS ${core} EMBED_FILES ${core}/font.bin
-    PRIV_REQUIRES monocypher quickjs littlefs usb esp_wifi esp_eth esp_netif esp_event nvs_flash esp_http_server esp_http_client esp-tls
+    PRIV_REQUIRES monocypher qrcodegen quickjs littlefs usb esp_wifi esp_eth esp_netif esp_event nvs_flash esp_http_server esp_http_client esp-tls
                   app_update esp_app_format esp_psram esp_timer mbedtls lwip esp_driver_gpio esp_driver_spi esp_driver_uart esp_driver_usb_serial_jtag esp_driver_tsens esp_rom bootloader_support)
 target_compile_options(${COMPONENT_LIB} PRIVATE -Wno-missing-field-initializers -Wno-maybe-uninitialized)
 

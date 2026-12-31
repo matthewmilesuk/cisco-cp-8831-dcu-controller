@@ -67,6 +67,21 @@ def read_digits(image, spaced=False):
     return out
 
 
+LETTERS = {'0': ' 0', '1': '.,-_@!?\'"/:()1', '2': 'abc2', '3': 'def3', '4': 'ghi4', '5': 'jkl5', '6': 'mno6', '7': 'pqrs7', '8': 'tuv8', '9': 'wxyz9', '#': '#$%&*+=;<>[]{}\\|^~`'}
+
+
+def keys_for(text, capital=False):
+    """The keys that type some text, as README.md explains it. Returns them, and whether it is left on ABC."""
+    keys = []
+    for letter in text:
+        if letter.isalpha() and letter.isupper() != capital:
+            keys += ['*', '*'] if capital else ['*']        # ABC goes to 123, then abc
+            capital = not capital
+        key, places = next((key, letters) for key, letters in LETTERS.items() if letter.lower() in letters)
+        keys += [key] * (places.index(letter.lower()) + 1) + ['ok']         # the centre key settles it
+    return keys, capital
+
+
 def plugin(code, **manifest):
     """A plugin's .zip"""
     about = {'id': 'test', 'name': 'Sample', 'version': '1.0', 'script': 'plugin.js', 'uses': ['Nothing'], 'pages': [{'id': 'main', 'name': 'Main'}], **manifest}

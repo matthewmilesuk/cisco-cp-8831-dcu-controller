@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstring>
 
+#include "qrcodegen.h"
 #include "text.h"
 
 // core/font.bin, made by tools/font.py, which describes it
@@ -80,6 +81,7 @@ int nearest(double value) { return int(std::nearbyint(value)); }     // halves g
 
 const char *const CORNER[] = {"...##", ".##..", ".#...", "#....", "#...."};
 const char *const CORNER_FILLED[] = {"...##", ".####", ".####", "#####", "#####"};
+const char *const LOCK[] = {"..####..", ".##..##.", ".#....#.", ".#....#.", "########", "########", "###..###", "###..###", "########", "########"};
 const char *const TICK[] = {
     "............#..", "...........###.", "..........#####", "..........####.", ".........####..", "........#####..",
     "..#....#####...", ".###..#####....", "#####.####.....", ".########......", "..#######......", "...#####.......", "....#.#........"};
@@ -122,6 +124,13 @@ public:
             at_x += letter.advance();
         }
         return used;
+    }
+
+    static int width(const std::string &text, int size) { return Font::best(size).width(text); }
+
+    /// Small pictures made of rows of #
+    void shape(const char *const *rows, int count, int x, int y, bool dark) {
+        for (int i = 0; i < count; i++) for (int j = 0; rows[i][j]; j++) if (rows[i][j] == '#') to.set(x + j, y + i, dark);
     }
 
     void line(int x1, int y1, int x2, int y2) { fill(x1, y1, x2 - x1 + 1, y2 - y1 + 1, true); }
@@ -211,7 +220,7 @@ private:
     }
 
     void mark(bool bad, int x, int y, bool inverted) {
-        for (int i = 0; i < 13; i++) for (const char *p = (bad ? CROSS : TICK)[i], *start = p; *p; p++) if (*p == '#') to.set(x - 1 + int(p - start), y - 1 + i, !inverted);
+        shape(bad ? CROSS : TICK, 13, x - 1, y - 1, !inverted);
     }
 };
 
@@ -264,6 +273,109 @@ void draw(Bitmap &out, const Json &page, const std::vector<std::string> &soft_ke
     }
     if (!note.empty()) pen.note(note);
     pen.soft_keys(soft_keys);
+}
+
+void draw_list(Bitmap &out, const std::string &title, const std::string &detail, const std::vector<ListRow> &rows, int chosen, const std::string &empty, const std::vector<std::string> &soft_keys) {
+    constexpr int AT_ONCE = 4, TALL = 26, TOP = 31;
+    draw(out, Json::object({{"title", title}, {"detail", detail}, {"lines", Json::list({rows.empty() ? empty : ""})}}), soft_keys);
+    Pen pen(out);
+    int count = int(rows.size()), first = std::clamp(chosen - AT_ONCE / 2, 0, std::max(count - AT_ONCE, 0));
+    for (int i = first; i < std::min(first + AT_ONCE, count); i++) {
+        auto &row = rows[i];
+        int y = TOP + (i - first) * TALL;
+        bool solid = i == chosen;
+        if (solid) pen.box(4, y, 388, TALL - 1, true);
+        for (int bar = 0; bar < 3; bar++) {     // short ones for what is missing
+            int height = bar < std::max(row.strength, 1) ? 5 + bar * 4 : 2;
+            pen.fill(13 + bar * 6, y + 19 - height, 4, height, !solid);
+        }
+        int right = 382;
+        if (row.locked) pen.shape(LOCK, 10, right - 8, y + 8, !solid);
+        right -= 16;
+        if (!row.tag.empty()) right -= pen.text(row.tag, right, y + 18, 16, Pen::Right, 110, solid) + 10;
+        pen.text(clean_utf8(row.name), 38, y + 18, 17, Pen::Left, right - 38, solid);
+    }
+}
+
+void draw_typing(Bitmap &out, const TypingView &view) {
+    constexpr int SIZE = 28, LEFT = 14, RIGHT = 382, BASE = 62;
+    out.bytes.fill(0);
+    Pen pen(out);
+    int mode = Pen::width(view.mode, 16) + 14;
+    pen.text(view.title, 8, 20, 18, Pen::Left, 372 - mode);
+    pen.box(388 - mode, 3, mode, 22, true);
+    pen.text(view.mode, 388 - mode / 2.0, 20, 16, Pen::Middle, 100, true);
+    pen.line(8, 27, 388, 27);
+
+    // What has been typed, moved along so that the cursor is always in view
+    pen.box(4, 33, 388, 40, false);
+    std::vector<std::string> letters;
+    std::vector<int> starts = {0};
+    for (size_t i = 0; i < view.text.size(); i++) {
+        letters.push_back(view.hidden[i] ? "•" : std::string(1, view.text[i]));
+        starts.push_back(starts.back() + (view.text[i] == ' ' && !view.hidden[i] ? 14 : Pen::width(letters.back(), SIZE)));
+    }
+    int room = RIGHT - LEFT, all = starts.back(), at = starts[view.cursor];
+    int moved = std::clamp(at - room * 2 / 3, 0, std::max(all + 3 - room, 0));
+    for (size_t i = 0; i < letters.size(); i++) {
+        int x = LEFT + starts[i] - moved, wide = starts[i + 1] - starts[i];
+        if (x < LEFT || x + wide > RIGHT + 2) continue;
+        bool now = view.choosing && i + 1 == view.cursor;
+        if (now) pen.fill(x - 1, 38, wide + 2, 31, true);
+        if (view.text[i] == ' ' && !view.hidden[i]) {       // so a space can be seen
+            pen.fill(x + 2, BASE, 10, 2, !now);
+            pen.fill(x + 2, BASE - 4, 2, 4, !now);
+            pen.fill(x + 10, BASE - 4, 2, 4, !now);
+        } else pen.text(letters[i], x, BASE, SIZE, Pen::Left, FOREVER, now);
+    }
+    if (!view.choosing) pen.fill(LEFT + at - moved, 38, 2, 31, true);
+    // There is more that way
+    if (moved > 0) pen.fill(7, 44, 2, 18, true);
+    if (all - moved > room) pen.fill(387, 44, 2, 18, true);
+
+    if (view.choosing) {
+        int x = 8;
+        for (int i = 0; i < int(view.letters.size()); i++) {
+            std::string letter = view.letters[i] == ' ' ? "space" : std::string(1, view.letters[i]);
+            int wide = Pen::width(letter, 20) + (view.letters.size() > 14 ? 5 : 10);
+            bool now = i == view.letter;
+            if (now) pen.fill(x, 78, wide, 25, true);
+            pen.text(letter, x + wide / 2.0, 97, 20, Pen::Middle, FOREVER, now);
+            x += wide + 1;
+        }
+    } else pen.text(view.guide, 8, 97, 16, Pen::Left, 380);
+    pen.text(view.hint, 8, 123, 16, Pen::Left, 380);
+    pen.soft_keys(view.keys);
+}
+
+void draw_code(Bitmap &out, const std::string &code, const std::string &title, const std::vector<std::string> &lines, const std::string &big, const std::string &last, const std::vector<std::string> &soft_keys) {
+    out.bytes.fill(0);
+    Pen pen(out);
+    constexpr int LARGEST = 6;
+    std::vector<uint8_t> qr(qrcodegen_BUFFER_LEN_FOR_VERSION(LARGEST)), work(qr.size());
+    int left = WIDTH;
+    if (qrcodegen_encodeText(code.c_str(), work.data(), qr.data(), qrcodegen_Ecc_LOW, 1, LARGEST, qrcodegen_Mask_AUTO, true)) {
+        // As large as fits, with the clear edge of four squares that the standard asks for
+        int size = qrcodegen_getSize(qr.data()), scale = HEIGHT / (size + 8);
+        left = WIDTH - (size + 8) * scale;
+        int top = (HEIGHT - size * scale) / 2;
+        for (int y = 0; y < size; y++) for (int x = 0; x < size; x++)
+            if (qrcodegen_getModule(qr.data(), x, y)) pen.fill(left + (4 + x) * scale, top + y * scale, scale, scale, true);
+    }
+    int room = left - 12;
+    pen.text(title, 8, 20, 18, Pen::Left, room);
+    pen.line(8, 27, room, 27);
+    int y = 46;
+    for (auto &line : lines) { pen.text(line, 8, y, 16, Pen::Left, room); y += 20; }
+    if (!big.empty()) {
+        pen.text(big, 8, 98, Pen::fit(big, room, 30));
+        pen.text(last, 8, 124, 16, Pen::Left, room);
+    }
+    pen.line(0, 138, room, 138);
+    for (int i = 0; i < int(soft_keys.size()) && (i + 1) * 99 <= room; i++) {
+        pen.text(soft_keys[i], i * 99 + 50, 156, 16, Pen::Middle, 93);
+        pen.line((i + 1) * 99, 138, (i + 1) * 99, HEIGHT - 1);
+    }
 }
 
 }  // namespace softkey

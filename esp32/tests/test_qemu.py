@@ -19,7 +19,7 @@ import time
 import unittest
 from pathlib import Path
 
-from common import ESP, PASSWORD, Site, picture, plugin, read_digits, says
+from common import ESP, PASSWORD, Site, keys_for, picture, plugin, read_digits, says
 from test_home_assistant import ITEMS, TOKEN, PretendHomeAssistant
 
 BUILD = Path(os.environ.get('SOFTKEY_QEMU_BUILD', ESP / 'build-qemu'))
@@ -124,6 +124,24 @@ class BoardTest(unittest.TestCase):
         site.until_says({'title': 'Timer', 'detail': 'Type a time', 'big': '1:30'}, ['Back', 'Start', 'Clear'])
         site.until(lambda: self.pad()[0].tobytes() == site.screen().tobytes(), 'the dial pad shows the same')
         site.press('soft3', 'soft1')
+
+    def test_3b_wifi(self):
+        """On the dial pad itself, with pretend networks"""
+        self.tell('key ok')
+        for key in ('soft4', 'soft4', 'soft2'):
+            self.tell(f'key {key}')
+            time.sleep(0.3)
+        for password, page, keys in (('wrong horse', {'title': 'Home', 'big': 'Not joined', 'lines': ["That password didn't work"]}, ['Networks', '', '', 'Try again']),
+                                     ('correct horse', {'title': 'Home', 'big': 'It works', 'lines': ["It's saved for when the cable is out"]}, ['Done'])):
+            for key in ('ok', *keys_for(password)[0], 'soft4'):
+                self.tell(f'key {key}')
+                time.sleep(0.16)      # emulated time runs unevenly, and quicker repeats look like a bouncing key
+            self.site.until(lambda: says(self.pad()[0], page, keys), page)
+            self.tell('key soft1')
+            time.sleep(0.3)
+        network = self.site.get('/api/wifi')[1]
+        self.assertEqual((network['wifi'], network['kind']), ('Home', 'wired'))
+        self.assertFalse(any('horse' in line for line in self.lines))
 
     def test_4_plugins(self):
         site = self.site

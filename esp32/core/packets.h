@@ -20,10 +20,12 @@ Packet lights_off_packet();                 // the only light command used, as w
 extern const char *const KEY_NAMES[23];
 int key_code(const std::string &name);      // -1 if there isn't one
 
-/// Turns what arrives into key presses, leaving out releases and bounces
+struct KeyEvent { std::string key; bool down; };
+
+/// Turns what arrives into keys going down and coming up, leaving out bounces
 class KeyReader {
 public:
-    std::optional<std::string> read(const uint8_t *data, size_t length, int64_t now_ms);
+    std::optional<KeyEvent> read(const uint8_t *data, size_t length, int64_t now_ms);
 private:
     int last_ = -1;
     int64_t when_ = 0;

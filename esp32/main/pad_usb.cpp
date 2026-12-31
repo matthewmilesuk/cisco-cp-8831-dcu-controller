@@ -133,7 +133,7 @@ private:
         } else {
             in_busy_ = false;
             auto key = fine ? keys_.read(transfer->data_buffer, transfer->actual_num_bytes, platform::now_ms()) : std::nullopt;
-            if (key && platform::now_ms() - since_ > IGNORE_KEYS_FOR) app_.key_pressed(*key);
+            if (key && platform::now_ms() - since_ > IGNORE_KEYS_FOR) { if (key->down) app_.key_pressed(key->key); else app_.key_released(key->key); }
         }
         if (!fine) broken_ = true;      // start again from the beginning, which sends the whole screen
     }
