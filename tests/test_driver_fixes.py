@@ -4,12 +4,17 @@ import re
 import signal
 import sys
 import threading
+import time
 import unittest
+from unittest import mock
 
 from PIL import Image, ImageChops, ImageDraw, ImageOps
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
+import usb.core
+
+import cisco_8831_dcu
 from cisco_8831_dcu import CiscoDCU
 from simulator import HEIGHT, SimulatedDCU, WIDTH
 
@@ -73,12 +78,145 @@ class DriverFixesTest(unittest.TestCase):
         with self.assertRaises(KeyboardInterrupt):
             self.dcu.get_keypress(timeout=2)
 
+    def test_wake_keeps_what_was_drawn_while_asleep(self):
+        for message in (True, False):
+            with self.subTest(message=message):
+                self.dcu.lcd.screen(picture())
+                self.dcu.set_sleep_screen(show_message=message)
+                newer = ImageOps.mirror(picture())
+                self.dcu.lcd.screen(newer)
+                self.dcu.wake_from_sleep()
+                self.assertShows(newer)
+
+    def test_close_releases_the_device(self):
+        self.assertTrue(self.sim.claimed)
+        self.dcu.close()
+        self.assertFalse(self.sim.claimed)
+
     def test_udev_rules_do_not_overlap(self):
         readme = os.path.join(os.path.dirname(__file__), '..', 'README.md')
         with open(readme, encoding='utf-8') as f:
             rules = re.findall(r'ATTRS\{idProduct\}=="(\w+)", MODE="(\w+)"', f.read())
         self.assertEqual(dict(rules), {'0009': '0666', '00ff': '0660'})
         self.assertEqual(len(rules), 2)
+
+
+class StartupTest(unittest.TestCase):
+    def test_keys_pressed_before_the_program_started_are_dropped(self):
+        for _ in range(10):
+            sim = SimulatedDCU()
+            sim.press('1')
+            sim.press('2')
+            with sim.plugged_in(), CiscoDCU() as dcu:
+                self.assertIsNone(dcu.get_keypress(timeout=0.05))
+                sim.press('3')
+                self.assertEqual(dcu.get_keypress(timeout=2)['key'], '3')
+
+
+class UnplugTest(unittest.TestCase):
+    def connect(self, **kwargs):
+        self.sim = SimulatedDCU()
+        plug = self.sim.plugged_in()
+        plug.__enter__()
+        self.addCleanup(plug.__exit__, None, None, None)
+        fast = mock.patch.object(cisco_8831_dcu, 'RECONNECT_INTERVAL', 0.02)
+        fast.start()
+        self.addCleanup(fast.stop)
+        self.dcu = CiscoDCU(**kwargs)
+        self.addCleanup(self.dcu.close)
+
+    def wait_until(self, condition):
+        deadline = time.time() + 5
+        while not condition():
+            self.assertLess(time.time(), deadline, 'took too long')
+            time.sleep(0.01)
+
+    def unplug(self):
+        self.sim.unplug()
+        self.wait_until(lambda: not self.dcu.is_connected)
+
+    def plug_in(self):
+        self.sim.plug_in()
+        self.wait_until(lambda: self.dcu.is_connected
+                        and self.dcu.output.ep is not None)
+
+    def assertShows(self, img):
+        self.assertIsNone(ImageChops.logical_xor(img, self.sim.glass()).getbbox())
+
+    def test_unplug_is_noticed(self):
+        self.connect()
+        self.assertTrue(self.dcu.is_connected)
+        self.unplug()
+        with self.assertRaises(usb.core.USBError):
+            self.dcu.lcd.screen(picture())
+        self.sim.plug_in()
+        time.sleep(0.2)
+        self.assertFalse(self.dcu.is_connected)
+
+    def test_everything_comes_back(self):
+        self.connect(reconnect=True)
+        self.dcu.lcd.screen(picture())
+        self.dcu.lcd.contrast(22)
+        self.dcu.led.mute(0x030201)
+        for _ in range(3):
+            self.unplug()
+            self.assertIsNone(self.dcu.get_keypress(timeout=0.01))
+            self.plug_in()
+            self.assertShows(picture())
+            self.assertTrue(self.sim.backlight)
+            self.assertEqual(self.sim.contrast, 22)
+            self.assertEqual(self.sim.led, bytes([1, 2, 3, 0]))
+            self.sim.press('top1')
+            self.assertEqual(self.dcu.get_keypress(timeout=2)['key'], 'top1')
+
+    def test_drawing_while_unplugged_is_not_lost(self):
+        self.connect(reconnect=True)
+        self.dcu.lcd.screen(picture())
+        self.unplug()
+        newer = ImageOps.mirror(picture())
+        self.dcu.lcd.screen(newer)
+        self.dcu.lcd.backlight(0)
+        self.plug_in()
+        self.assertShows(newer)
+        self.assertFalse(self.sim.backlight)
+
+    def test_drawing_right_through_an_unplug(self):
+        self.connect(reconnect=True)
+        stop = threading.Event()
+        failures = []
+
+        def draw():
+            flip = False
+            while not stop.is_set():
+                flip = not flip
+                try:
+                    self.dcu.lcd.screen(ImageOps.mirror(picture()) if flip else picture())
+                except Exception as e:
+                    failures.append(e)
+                    return
+
+        thread = threading.Thread(target=draw)
+        thread.start()
+        try:
+            for _ in range(5):
+                time.sleep(0.05)
+                self.unplug()
+                self.plug_in()
+        finally:
+            stop.set()
+            thread.join()
+        self.assertEqual(failures, [])
+        self.dcu.lcd.screen(picture())
+        self.assertShows(picture())
+
+    def test_close_while_unplugged(self):
+        self.connect(reconnect=True)
+        self.unplug()
+        self.dcu.close()
+        self.assertFalse(self.dcu.keypress.thread.is_alive())
+        self.sim.plug_in()
+        time.sleep(0.1)
+        self.assertFalse(self.sim.claimed)
 
 
 if __name__ == '__main__':
