@@ -113,7 +113,7 @@ class DriverFixesTest(unittest.TestCase):
         self.assertShows(message)
 
     def test_udev_rules(self):
-        readme = os.path.join(os.path.dirname(__file__), '..', 'README.md')
+        readme = os.path.join(os.path.dirname(__file__), '..', 'PYTHON.md')
         with open(readme, encoding='utf-8') as f:
             rules = re.findall(r'ATTRS\{idProduct\}=="(\w+)", MODE="(\w+)"', f.read())
         self.assertEqual(dict(rules), {'0009': '0660', '00ff': '0600'})
