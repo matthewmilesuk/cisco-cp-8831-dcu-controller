@@ -26,6 +26,7 @@ public:
     void restart() override;
     std::string board() override { return wired_ ? "esp32-s3-eth" : "esp32-s3"; }
     void install(std::string firmware, std::function<void(std::string)> done) override;
+    std::string id() override;
     softkey::Json about() override;
     void log(const std::string &text) override;
 

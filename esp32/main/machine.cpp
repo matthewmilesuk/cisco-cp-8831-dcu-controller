@@ -328,13 +328,22 @@ void Board::install(std::string firmware, std::function<void(std::string)> done)
     }, "install", 8192, new Job{app_, std::move(firmware), std::move(done)}, 3, nullptr);
 }
 
+std::string Board::id() {
+    uint8_t address[6];
+    esp_read_mac(address, ESP_MAC_WIFI_STA);
+    return hex({reinterpret_cast<char *>(address + 4), 2});
+}
+
 Json Board::about() {
     size_t total = 0, used = 0;
     esp_littlefs_info("storage", &total, &used);
     auto out = Json::object({{"board", wired_ ? "ESP32-S3 with a network socket" : "ESP32-S3"},
                              {"freeMemory", double(heap_caps_get_free_size(MALLOC_CAP_SPIRAM))}, {"totalMemory", double(heap_caps_get_total_size(MALLOC_CAP_SPIRAM))},
                              {"freeFast", double(heap_caps_get_free_size(MALLOC_CAP_INTERNAL))}, {"leastFast", double(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL))},
-                             {"storage", double(total)}, {"storageUsed", double(used)}, {"seconds", double(platform::now_ms() / 1000)}, {"wantsUpdate", true}});
+                             {"storage", double(total)}, {"storageUsed", double(used)}, {"seconds", double(platform::now_ms() / 1000)}});
+    auto stacks = Json::object();       // how close each thread has come to running out
+    for (auto name : {"main", "httpd", "pad", "tiT", "sys_evt", "esp_timer", "wifi"}) if (auto task = xTaskGetHandle(name)) stacks.set(name, int(uxTaskGetStackHighWaterMark(task)));
+    out.set("stacks", stacks);
     if (auto news = update_news(); !news.empty()) out.set("updateNews", news);
     return out;
 }

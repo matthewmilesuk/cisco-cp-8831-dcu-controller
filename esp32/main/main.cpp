@@ -44,24 +44,19 @@ extern "C" void app_main() {
 
     static Board board;
     board.begin();
-    static App app("/storage", built_ins(), board, esp_app_get_description()->version);
-    if (count_crashes() >= 3) app.start_carefully();
+    static App app("/storage", built_ins(), board, esp_app_get_description()->version, count_crashes());
     static Web web(app, web_files());
     board.connect(app);
     start_pad(app, board, web);
     start_server(app, web);
     watch_new_version(app);
 
-    // The app saves to flash, so its stack has to be in the fast memory
-    xTaskCreate([](void *) {
-        esp_task_wdt_add(nullptr);
-        app.on_tick = [] { esp_task_wdt_reset(); if (crashes && platform::now_ms() > 120000) { crashes = 0; crashes_check = ~crashes; } };
-        app.run();
-        vTaskDelete(nullptr);
-    }, "app", 16 * 1024, nullptr, 5, nullptr);
-
-#if CONFIG_SOFTKEY_BROKEN
-    vTaskDelay(pdMS_TO_TICKS(5000));
-    abort();
-#endif
+    app.on_tick = [] {
+        esp_task_wdt_reset();
+        if (crashes && platform::now_ms() > 120000) { crashes = 0; crashes_check = ~crashes; }
+    };
+    // This thread becomes the app's. Its stack has to be a large one in the fast memory, as it saves to flash.
+    esp_task_wdt_add(nullptr);
+    vTaskPrioritySet(nullptr, 5);
+    app.run();
 }

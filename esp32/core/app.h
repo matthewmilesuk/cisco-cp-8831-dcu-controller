@@ -34,6 +34,7 @@ public:
     virtual std::string board() { return "esp32-s3"; }     // as the list of updates calls it
     /// Store new firmware, already checked, then say what went wrong if anything did. From any thread.
     virtual void install(std::string /*firmware*/, std::function<void(std::string problem)> done) { done("This one can't be updated."); }
+    virtual std::string id() { return "0000"; }            // four letters or numbers, always the same for one board
     virtual Json about() { return Json::object(); }         // memory and so on, for the website
     virtual void log(const std::string &) {}
 };
@@ -64,10 +65,9 @@ struct Question {
 
 class App {
 public:
-    App(std::string folder, std::vector<BuiltIn> built_ins, Machine &machine, std::string version);
+    App(std::string folder, std::vector<BuiltIn> built_ins, Machine &machine, std::string version, int crashes = 0);     // how many times in a row it has just crashed
 
     void run();                                         // for ever
-    void start_carefully() { careful_ = true; }         // before run(): leaves out the plugins that aren't basics, after repeated crashes
     std::function<void()> on_tick;                      // about once a second
     void stop() { post([this] { stopping_ = true; }); }
 
@@ -163,7 +163,8 @@ private:
     std::string code_, flash_, answering_, pad_remark_;     // answering_ is who last had a key from any page
     std::map<std::string, std::pair<std::string, int64_t>> api_alerts_;
     int64_t last_use_ = 0, refreshed_ = 0, code_until_ = 0, flash_until_ = 0, answer_until_ = 0;
-    bool is_dim_ = false, pad_ = false, stopping_ = false, careful_ = false;
+    bool is_dim_ = false, pad_ = false, stopping_ = false;
+    int crashes_;                                       // after three, plugins that aren't basics aren't started. After six, added ones aren't even read.
 
     std::mutex lock_;
     std::condition_variable wake_, drawn_;

@@ -127,7 +127,7 @@ struct Pretend : Machine {
     void scan() override { later(500, [this] { app->network().scanned({{"Home", 3, true}, {"Neighbour <b>5G</b>", 1, true}, {"Café", 2, false}}); }); }
     void install(std::string firmware, std::function<void(std::string)> done) override { log("installed " + hex(platform::sha256(firmware))); done(""); }
     void restart() override { log("restart"); }
-    Json about() override { return Json::object({{"board", "This computer"}, {"wantsUpdate", true}, {"freeMemory", 7.1e6}, {"totalMemory", 8.3e6}, {"seconds", 93784}}); }
+    Json about() override { return Json::object({{"board", "This computer"}, {"freeMemory", 7.1e6}, {"totalMemory", 8.3e6}, {"seconds", 93784}}); }
     void log(const std::string &text) override { static std::mutex lock; std::lock_guard hold(lock); std::cout << text << std::endl; }
 };
 

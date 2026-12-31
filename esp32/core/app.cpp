@@ -54,12 +54,12 @@ bool write_file(const std::string &path, std::string_view data) {
     return false;
 }
 
-App::App(std::string folder, std::vector<BuiltIn> built_ins, Machine &machine, std::string version)
+App::App(std::string folder, std::vector<BuiltIn> built_ins, Machine &machine, std::string version, int crashes)
     : folder_(std::move(folder)), version_(std::move(version)), built_ins_(std::move(built_ins)), machine_(machine),
-      network_(machine, "Softkey-" + lower(hex(platform::random(2))), [this](const Network::Wifi &wifi) {
+      network_(machine, "Softkey-" + machine.id(), [this](const Network::Wifi &wifi) {
           config_.set("wifi", Json::object({{"name", wifi.name}, {"password", wifi.password}}));
           save();
-      }) {
+      }), crashes_(crashes) {
     for (auto part : {"", "/plugins", "/store"}) mkdir((folder_ + part).c_str(), 0700);
     if (auto text = read_file(folder_ + "/settings.json")) {
         if (auto json = Json::parse(*text); json && json->is(Json::Object)) config_ = std::move(*json);
@@ -76,7 +76,7 @@ void App::run() {
     network_.start({config_["wifi"]["name"].text(), config_["wifi"]["password"].text()}, platform::now_ms());
     for (auto &plugin : plugins_) {
         if (!is_on(*plugin)) continue;
-        if (careful_ && !plugin->is_basic) plugin->problem = "Not started, as Softkey kept crashing. Restart it to try again.";
+        if (crashes_ >= 3 && !plugin->is_basic) plugin->problem = "Not started, as Softkey kept crashing. Restart it to try again.";
         else start(*plugin);
     }
     show();
@@ -183,7 +183,7 @@ void App::load_plugins() {
     }
     auto place = folder_ + "/plugins";
     std::vector<std::string> names;
-    if (DIR *dir = opendir(place.c_str())) {
+    if (DIR *dir = crashes_ < 6 ? opendir(place.c_str()) : nullptr) {
         while (dirent *item = readdir(dir)) if (item->d_name[0] != '.') names.push_back(item->d_name);
         closedir(dir);
     }

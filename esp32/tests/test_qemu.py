@@ -1,7 +1,7 @@
 """
 The real firmware, on an emulated ESP32-S3 with a pretend dial pad:
 
-    . $IDF_PATH/export.sh && ./fetch.sh && tests/build_qemu.sh all && python3 -m unittest discover -s tests -p test_qemu.py
+    . $IDF_PATH/export.sh && ./fetch.sh && tests/build_qemu.sh && python3 -m unittest discover -s tests -p test_qemu.py
 
 It has no Wi-Fi and no USB, as QEMU doesn't. Those need a real board.
 """
@@ -203,45 +203,31 @@ class BoardTest(unittest.TestCase):
         self.assertEqual((status, found['problem']), (400, 'Its certificate is not trusted here'))
         self.site.fine('/api/plugin/remove', {'id': 'linked'})
 
-    def update(self, data):
-        return self.site.ask('POST', '/api/update', data)
+    def test_7_updates_are_checked(self):
+        """
+        Only what is refused. QEMU stops for good part of the way through storing a whole new version.
+        On a real board, "update" and "crash" in the trial build's console go through the rest: see README.md.
+        """
+        update = lambda site, data: site.ask('POST', '/api/update', data)[0]
+        self.assertEqual(update(Site(self.port), b'x' * 1000), 401)
+        self.assertEqual(update(self.site, b'x' * 100), 400)
+        self.assertEqual(update(self.site, b'x' * 100000), 400)
+        self.assertIn("aren't set up yet", self.site.fine('/api/update/check')['problem'])
 
-    def restarted(self, before):
-        self.site.until(lambda: sum('Restarting' in line for line in self.lines) > before, 'it restarts', 30)
+    def test_8_restarting(self):
+        """With a plugin added, which is read as it starts"""
+        before = sum('Calling app_main' in line for line in self.lines)
+        self.site.fine('/api/restart')
+        self.site.until(lambda: sum('Calling app_main' in line for line in self.lines) > before, 'it restarts', 30)
         time.sleep(2)
         self.answers()
+        self.assertEqual(self.site.get('/api/all')[0], 401)         # everyone has to log in again
         self.site.fine('/api/login', {'password': PASSWORD})
-
-    def test_7_updates(self):
-        site = self.site
-        restarts = lambda: sum('Restarting' in line for line in self.lines)
-        other = Site(self.port)
-        self.assertEqual(other.ask('POST', '/api/update', b'x' * 1000)[0], 401)
-        self.assertEqual(self.update(b'x' * 100000)[0], 400)
-        firmware = (BUILD / 'softkey.bin').read_bytes()
-        self.assertEqual(self.update(firmware[:500000] + b'!' + firmware[500001:])[0], 400)      # damaged
-        before = restarts()
-        self.assertEqual(self.update(firmware)[0], 200)
-        self.restarted(before)
-        self.assertIn('new', site.get('/api/all')[1]['about']['updateNews'])
-        self.assertEqual(self.update(firmware)[0], 400)                 # not while the last one is being checked
-        self.assertIsNotNone(site.plugin('test'))                       # everything is still there
-        site.until(lambda: any('works, so it stays' in line for line in self.lines), 'it is kept', 60)
+        self.assertFalse(self.site.plugin('test')['on'])
+        self.site.fine('/api/plugin/switch', {'id': 'test', 'on': True})
+        self.site.press('soft4', self.site.plugin('test')['pages'][0]['slot'])
+        self.site.until_says({'big': 'Hello 0'})
         self.assertEqual(self.crashed(), [])
-
-    @unittest.skipUnless((BUILD / 'broken/softkey.bin').exists(), 'needs tests/build_qemu.sh all')
-    def test_8_going_back(self):
-        """A new version that crashes is undone by itself"""
-        broken = (BUILD / 'broken/softkey.bin').read_bytes()
-        started = sum('No network socket' in line or 'Calling app_main' in line for line in self.lines)
-        self.assertEqual(self.update(broken)[0], 200)
-        self.site.until(lambda: any('abort() was called' in line for line in self.lines), 'it crashes', 60)
-        time.sleep(4)
-        self.answers()
-        self.site.fine('/api/login', {'password': PASSWORD})
-        self.assertIn('put back', self.site.get('/api/all')[1]['about']['updateNews'])
-        self.assertGreater(sum('Calling app_main' in line for line in self.lines), started)
-        self.assertIsNotNone(self.site.plugin('test'))
 
 
 if __name__ == '__main__':

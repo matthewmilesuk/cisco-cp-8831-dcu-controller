@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the firmware for QEMU, with a pretend dial pad: one normal copy, and one that crashes, to test going back.
+# Builds the firmware for QEMU, with a pretend dial pad.
 # Run ESP-IDF's export.sh first.
 set -e
 cd "$(dirname "$0")/.."
@@ -16,7 +16,3 @@ if [ ! -f $certificates/ca.pem ]; then
 fi
 idf.py -B build-qemu -DSDKCONFIG=build-qemu/sdkconfig -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.qemu" build
 (cd build-qemu && python -m esptool --chip esp32s3 merge_bin --fill-flash-size 16MB -o flash.bin @flash_args)
-if [ "$1" = all ]; then
-    echo 'CONFIG_SOFTKEY_BROKEN=y' > build-qemu/broken.defaults
-    idf.py -B build-qemu/broken -DSDKCONFIG=build-qemu/broken-sdkconfig -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.qemu;build-qemu/broken.defaults" build
-fi

@@ -12,9 +12,4 @@ menu "Softkey"
         bool "Use the wired network that QEMU emulates"
         depends on ETH_USE_OPENETH
         default n
-    config SOFTKEY_BROKEN
-        bool "Crash soon after starting"
-        default n
-        help
-            For testing that a bad update is undone. Never for real use.
 endmenu
