@@ -3,21 +3,22 @@ import CoreText
 import Foundation
 
 /// What a plugin asks to show. Every part is optional: say what you have, and the app lays it out.
-public struct PageContent: Codable, Equatable, Sendable {
-    public struct Bar: Codable, Equatable, Sendable {
+public struct PageContent: Codable, Hashable, Sendable {
+    public struct Bar: Codable, Hashable, Sendable {
         public var label: String
         public var value: Double        // 0 to 1
         public var text: String?
         public init(label: String, value: Double, text: String? = nil) { self.label = label; self.value = value; self.text = text }
     }
-    public struct Tile: Codable, Equatable, Sendable {
+    public struct Tile: Codable, Hashable, Sendable {
         public enum State: String, Codable, Sendable { case plain, on, ok, bad }
         public var text: String
         public var state: State?
-        public init(text: String, state: State? = nil) { self.text = text; self.state = state }
+        public var ms: Double?          // how long it took to answer, for the app to show
+        public init(text: String, state: State? = nil, ms: Double? = nil) { self.text = text; self.state = state; self.ms = ms }
     }
     /// Keys to ask about before the plugin gets them, with the question for each
-    public struct Confirm: Codable, Equatable, Sendable {
+    public struct Confirm: Codable, Hashable, Sendable {
         var questions: [String: String]?    // nil: it made no sense, so ask about every key
         public init(_ questions: [String: String]) { self.questions = questions }
 

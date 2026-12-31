@@ -216,6 +216,8 @@ final class AppModel {
     // MARK: Updates
 
     let updating = Updating()
+    let readings = Readings()
+    @ObservationIgnored private var serversAsked = Date.distantPast
     var checksDaily: Bool { get { _ = savedVersion; return saved.checksDaily } set { saved.checksDaily = newValue; save() } }
     func checkForUpdates(quietly: Bool = false) {
         saved.checked = Date()
@@ -306,7 +308,9 @@ final class AppModel {
     private func add(_ plugin: Plugin) {
         guard !plugins.contains(where: { $0.id == plugin.id }) else { return problems.append("\(plugin.folder.lastPathComponent): another plugin already uses this id") }
         plugin.onUpdate = { [weak self, id = plugin.id] page in
-            guard let self, route == .page(PageID(id, page)) else { return }
+            guard let self else { return }
+            if id == "servers", let tiles = self.plugin(of: PageID(id, page))?.pages[page]?.tiles { readings.add(servers: tiles) }
+            guard route == .page(PageID(id, page)) else { return }
             if question != nil { checkQuestion() } else { redraw() }
         }
         plugin.onAlert = { [weak self, weak plugin] sound in
@@ -483,6 +487,12 @@ final class AppModel {
     }
 
     private func tick() {
+        if !isAsleep { readings.tick() }
+        // So there is a history to show, whichever page is on the dial pad
+        if !isAsleep, abs(Date().timeIntervalSince(serversAsked)) > 30, let servers = plugins.first(where: { $0.id == "servers" && $0.status == .running }) {
+            serversAsked = Date()
+            servers.refresh("all")
+        }
         if saved.checksDaily, abs(Date().timeIntervalSince(saved.checked)) > 86400 { checkForUpdates(quietly: true) }
         checkQuestion()
         if case .page(let page) = route, let every = plugin(of: page)?.manifest.pages.first(where: { $0.id == page.page })?.refresh,
@@ -532,20 +542,29 @@ final class AppModel {
     func bitmap(for route: Route) -> Bitmap {
         switch route {
         case .home:
-            let notes = notes
-            return PageRenderer.home(time: time, date: date, note: notes.count > 1 ? "\(notes[0]) +\(notes.count - 1)" : notes.first,
-                                     alert: true, softKeys: (0..<3).map { page(on: .soft($0)).map(name(of:)) ?? "" } + ["More"])
+            let notes = notes, note = notes.count > 1 ? "\(notes[0]) +\(notes.count - 1)" : notes.first, keys = (0..<3).map { page(on: .soft($0)).map(name(of:)) ?? "" } + ["More"]
+            let time = time, date = date
+            return drawn("home", [time, date, note ?? ""] + keys) { PageRenderer.home(time: time, date: date, note: note, alert: true, softKeys: keys) }
         case .more:
-            let tiles = (1...9).map { PageContent.Tile(text: page(on: .number($0)).map(name(of:)) ?? "") }
-            return PageRenderer.draw(PageContent(tiles: tiles), softKeys: ["Back", "", "", ""])
+            let names = (1...9).map { page(on: .number($0)).map(name(of:)) ?? "" }
+            return drawn("more", names) { PageRenderer.draw(PageContent(tiles: names.map { .init(text: $0) }), softKeys: ["Back", "", "", ""]) }
         case .page(let page):
             guard let plugin = plugin(of: page) else { return PageRenderer.draw(PageContent(title: "Missing", lines: ["This plugin has gone"]), softKeys: ["Back"]) }
             guard let content = plugin.pages[page.page] else {
-                let text = switch plugin.status { case .off: "Switched off"; case .running: "Loading"; case .stopped(let why): why }
-                return PageRenderer.draw(PageContent(title: name(of: page), lines: [text]), softKeys: ["Back"])
+                let text = switch plugin.status { case .off: "Switched off"; case .running: "Loading"; case .stopped(let why): why }, name = name(of: page)
+                return drawn(page.rawValue, [name, text]) { PageRenderer.draw(PageContent(title: name, lines: [text]), softKeys: ["Back"]) }
             }
-            return PageRenderer.draw(content, softKeys: ["Back"] + (content.keys ?? []).prefix(3))
+            return drawn(page.rawValue, content) { PageRenderer.draw(content, softKeys: ["Back"] + (content.keys ?? []).prefix(3)) }
         }
+    }
+
+    /// The last drawing of each page, as several views show the same one and drawing takes a moment
+    @ObservationIgnored private var drawings: [String: (of: AnyHashable, bitmap: Bitmap)] = [:]
+    private func drawn(_ place: String, _ what: some Hashable, draw: () -> Bitmap) -> Bitmap {
+        if let old = drawings[place], old.of == AnyHashable(what) { return old.bitmap }
+        let new = draw()
+        drawings[place] = (AnyHashable(what), new)
+        return new
     }
 }
 

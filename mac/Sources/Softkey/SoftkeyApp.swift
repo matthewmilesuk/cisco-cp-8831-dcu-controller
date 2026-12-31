@@ -14,14 +14,7 @@ import SwiftUI
             CommandGroup(replacing: .newItem) {}
             CommandGroup(after: .appInfo) { UpdateButton().environment(model) }
             CommandMenu("Dial Pad") {
-                Button("Home") { model.go(.home) }.keyboardShortcut("h", modifiers: [.command, .shift])
-                Button("More") { model.go(.more) }.keyboardShortcut("m", modifiers: [.command, .shift])
-                Divider()
-                Button(model.pad.look.backlight ? "Turn Backlight Off" : "Turn Backlight On") { model.setBacklight(!model.pad.look.backlight) }.keyboardShortcut("b")
-                Button(model.sound.isMicMuted ? "Unmute Microphone" : "Mute Microphone") { model.toggleMic() }.keyboardShortcut("m", modifiers: [.command, .option])
-                Toggle("Use a Pretend Dial Pad", isOn: Binding { model.usesPretend } set: { model.usesPretend = $0 })
-                Divider()
-                Button("Reload Plugins") { model.loadPlugins() }.keyboardShortcut("r")
+                DialPadMenu().environment(model)
             }
         }
         Window("Software Update", id: UpdateView.window) { UpdateView().environment(model) }
@@ -29,6 +22,21 @@ import SwiftUI
         Settings { SettingsView().environment(model) }
         MenuBarExtra("Softkey", systemImage: "square.grid.3x3.topleft.filled") { MenuPanel().environment(model) }
             .menuBarExtraStyle(.window)
+    }
+}
+
+/// A view of its own, so a new screen on the dial pad doesn't rebuild every menu and window
+private struct DialPadMenu: View {
+    @Environment(AppModel.self) private var model
+    var body: some View {
+        Button("Home") { model.go(.home) }.keyboardShortcut("h", modifiers: [.command, .shift])
+        Button("More") { model.go(.more) }.keyboardShortcut("m", modifiers: [.command, .shift])
+        Divider()
+        Button(model.pad.look.backlight ? "Turn Backlight Off" : "Turn Backlight On") { model.setBacklight(!model.pad.look.backlight) }.keyboardShortcut("b")
+        Button(model.sound.isMicMuted ? "Unmute Microphone" : "Mute Microphone") { model.toggleMic() }.keyboardShortcut("m", modifiers: [.command, .option])
+        Toggle("Use a Pretend Dial Pad", isOn: Binding { model.usesPretend } set: { model.usesPretend = $0 })
+        Divider()
+        Button("Reload Plugins") { model.loadPlugins() }.keyboardShortcut("r")
     }
 }
 
@@ -50,16 +58,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 enum Area: String, CaseIterable, Identifiable {
-    case pages = "Pages", plugins = "Plugins", hardware = "Hardware", make = "Make a Plugin"
+    case overview = "Overview", pages = "Pages", plugins = "Plugins", hardware = "Hardware", make = "Make a Plugin"
     var id: Self { self }
     var symbol: String {
-        switch self { case .pages: "rectangle.stack"; case .plugins: "puzzlepiece.extension"; case .hardware: "cable.connector"; case .make: "hammer" }
+        switch self { case .overview: "house"; case .pages: "rectangle.stack"; case .plugins: "puzzlepiece.extension"; case .hardware: "cable.connector"; case .make: "hammer" }
     }
 }
 
 struct MainView: View {
     @Environment(AppModel.self) private var model
-    @SceneStorage("area") private var area = Area.pages
+    @SceneStorage("area") private var area = Area.overview
     @Environment(\.openSettings) private var openSettings
     @Environment(\.openWindow) private var openWindow
 
@@ -74,6 +82,7 @@ struct MainView: View {
             .navigationSplitViewColumnWidth(min: 170, ideal: 186, max: 240)
         } detail: {
             switch area {
+            case .overview: OverviewView { area = $0 }
             case .pages: PagesView()
             case .plugins: PluginsView()
             case .hardware: HardwareView()
@@ -99,42 +108,39 @@ struct MenuPanel: View {
     var body: some View {
         VStack(spacing: 14) {
             Screen(bitmap: model.pad.look.screen, lit: model.pad.look.backlight, width: 300)
-                .clipShape(.rect(cornerRadius: 10))
+                .clipShape(.rect(cornerRadius: 4))
             ForEach(model.plugins.filter { $0.alert != nil }) { plugin in
-                Label(plugin.alert ?? "", systemImage: "exclamationmark.circle.fill").foregroundStyle(.orange).frame(maxWidth: .infinity, alignment: .leading)
+                Label(plugin.alert ?? "", systemImage: "exclamationmark.circle").foregroundStyle(Look.amberText).frame(maxWidth: .infinity, alignment: .leading)
             }
             HStack(spacing: 10) {
                 Image(systemName: "speaker.fill").foregroundStyle(.secondary)
                 Slider(value: Binding { model.sound.volume ?? 0 } set: { model.sound.setVolume($0) }).disabled(model.sound.volume == nil).accessibilityLabel("Volume")
                 Image(systemName: "speaker.wave.3.fill").foregroundStyle(.secondary)
             }
-            GlassEffectContainer {
-                HStack(spacing: 10) {
-                    round(model.sound.isMicMuted ? "mic.slash.fill" : "mic.fill", model.sound.isMicMuted ? "Mic Off" : "Mic On", tint: model.sound.isMicMuted ? .red : nil) { model.toggleMic() }
+            HStack(spacing: 6) {
+                    round(model.sound.isMicMuted ? "mic.slash" : "mic", model.sound.isMicMuted ? "Mic Off" : "Mic On", ring: model.sound.isMicMuted ? Look.bad : nil) { model.toggleMic() }
                     round(model.pad.look.backlight ? "sun.max.fill" : "sun.max", "Backlight") { model.setBacklight(!model.pad.look.backlight) }
-                    round("house.fill", "Home") { model.go(.home) }
+                    round("house", "Home") { model.go(.home) }
                     round("macwindow", "Open") {
                         openWindow(id: "main")
                         NSApp.activate()
                     }
-                }
             }
             if case .ready(let update) = model.updating.state { UpdateButton(title: "Softkey \(update.version) Is Ready…") }
             HStack {
-                UnitLabel()
+                Text("Dial pad").foregroundStyle(Look.quiet)
+                UnitLabel().labelStyle(.titleOnly)
                 Spacer()
-                Button("Quit") { NSApp.terminate(nil) }
+                Button("Quit") { NSApp.terminate(nil) }.buttonStyle(Outlined())
             }
         }
-        .padding(16).frame(width: 332)
+        .padding(16).frame(width: 332).softkeyLook().background(Look.page)
     }
 
-    private func round(_ symbol: String, _ name: String, tint: Color? = nil, action: @escaping () -> Void) -> some View {
-        VStack(spacing: 5) {
-            Button(action: action) { Image(systemName: symbol).font(.system(size: 16, weight: .medium)).frame(width: 34, height: 34) }
-                .foregroundStyle(tint ?? .primary).buttonStyle(.glass).buttonBorderShape(.circle).accessibilityLabel(name)
-            Text(name).font(.caption).foregroundStyle(.secondary)
-        }.frame(maxWidth: .infinity)
+    private func round(_ symbol: String, _ name: String, ring: Color? = nil, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 5) { Face(symbol: symbol, ring: ring ?? Look.ring, size: 38); Text(name).font(.small).foregroundStyle(Look.quiet) }.frame(maxWidth: .infinity).contentShape(.rect)
+        }.buttonStyle(.plain).accessibilityLabel(name)
     }
 }
 
@@ -143,10 +149,10 @@ struct UnitLabel: View {
     @Environment(AppModel.self) private var model
     var body: some View {
         switch model.unit {
-        case .real: Label("Dial pad connected", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-        case .pretend: Label("Pretend dial pad", systemImage: "wand.and.sparkles").foregroundStyle(.secondary)
-        case .missing: Label("No dial pad plugged in", systemImage: "cable.connector.slash").foregroundStyle(.secondary)
-        case .refused: Label("Can’t use the dial pad", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+        case .real: Label("Connected", systemImage: "checkmark.circle").foregroundStyle(Look.goodText)
+        case .pretend: Label("Pretend", systemImage: "wand.and.sparkles").foregroundStyle(Look.quiet)
+        case .missing: Label("Not plugged in", systemImage: "cable.connector.slash").foregroundStyle(Look.quiet)
+        case .refused: Label("Can’t be used", systemImage: "exclamationmark.triangle").foregroundStyle(Look.amberText)
         }
     }
 }

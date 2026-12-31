@@ -27,10 +27,11 @@ struct PagesView: View {
                 let spare = model.allPages.filter { model.slot(of: $0) == nil }
                 if !spare.isEmpty { Section("Not on a Key") { ForEach(spare, id: \.self) { row($0, model.plugin(of: $0)?.manifest.name ?? "") } } }
             }
-            .listStyle(.inset).frame(width: 232)
+            .listStyle(.inset).scrollContentBackground(.hidden).background(Look.page).frame(width: 232)
             Divider()
             Stage()
         }
+        .softkeyLook().background(Look.page)
         .navigationTitle(title)
         .navigationSubtitle(subtitle)
         .toolbar {
@@ -52,7 +53,7 @@ struct PagesView: View {
                 .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.black.opacity(0.18)))
             VStack(alignment: .leading, spacing: 1) {
                 Text(name).lineLimit(1)
-                Text(place).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(place).font(.small).foregroundStyle(Look.quiet).lineLimit(1)
             }
         }.padding(.vertical, 3)
     }
@@ -68,7 +69,7 @@ struct PagesView: View {
         if case .page(let page) = model.route, let plugin = model.plugin(of: page) {
             Form {
                 Section {
-                    Picker("Opens With", selection: Binding { model.slot(of: page) } set: { model.put(page, on: $0) }) {
+                    Choice("Opens With", selection: Binding { model.slot(of: page) } set: { model.put(page, on: $0) }, isLong: true) {
                         Text("No Key").tag(Slot?.none)
                         Divider()
                         ForEach(Slot.all, id: \.self) { slot in
@@ -78,20 +79,20 @@ struct PagesView: View {
                     }
                 }
                 PluginSettings(plugin: plugin)
-            }.formStyle(.grouped)
+            }.formStyle(PanelForm())
         } else {
             Form {
                 Section {
                     ForEach(0..<3, id: \.self) { i in
-                        Picker(Slot.soft(i).name, selection: Binding { model.page(on: .soft(i)) } set: { choose($0, on: .soft(i)) }) { choices }
+                        Choice(Slot.soft(i).name, selection: Binding { model.page(on: .soft(i)) } set: { choose($0, on: .soft(i)) }) { choices }
                     }
                 } header: { Text("Under the Screen") } footer: { Text("Soft key 4 always opens More.") }
                 Section("Number Keys, in More") {
                     ForEach(1...9, id: \.self) { n in
-                        Picker("\(n)", selection: Binding { model.page(on: .number(n)) } set: { choose($0, on: .number(n)) }) { choices }
+                        Choice("\(n)", selection: Binding { model.page(on: .number(n)) } set: { choose($0, on: .number(n)) }) { choices }
                     }
                 }
-            }.formStyle(.grouped)
+            }.formStyle(PanelForm())
         }
     }
 
@@ -124,11 +125,11 @@ struct PluginSettings: View {
             }
             LabeledContent("Status") {
                 switch plugin.status {
-                case .running where calendar?.access == .refused: Label("No access", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                case .running where calendar?.access == .refused: Text("No access").foregroundStyle(Look.amberText)
                 case .running where calendar?.access == .notAsked: Text("Waiting for your answer")
-                case .running: Label("Running", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                case .running: Text("Running").foregroundStyle(Look.goodText)
                 case .off: Text("Off")
-                case .stopped(let why): Label(why, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                case .stopped(let why): Text(why).foregroundStyle(Look.badText)
                 }
             }
         }
@@ -146,14 +147,14 @@ struct CalendarChoices: View {
 
     var body: some View {
         if plugin.status == .off {
-            Text("Turn it on to choose your calendars. macOS will ask if Softkey may see them.").foregroundStyle(.secondary)
+            Text("Turn it on to choose your calendars. macOS will ask if Softkey may see them.").foregroundStyle(Look.quiet)
         } else if calendar.access == .refused {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Softkey isn’t allowed to see your calendars. In Privacy & Security, choose Calendars and give Softkey full access. It only reads them.").fixedSize(horizontal: false, vertical: true)
                 Button("Open Calendar Privacy Settings") { NSWorkspace.shared.open(MacCalendars.settings) }
             }.padding(.vertical, 4)
         } else {
-            if !calendar.calendars.isEmpty { Text("Calendars to Show").foregroundStyle(.secondary) }
+            if !calendar.calendars.isEmpty { Text("Calendars to Show").foregroundStyle(Look.quiet) }
             ForEach(calendar.calendars) { one in
                 Toggle(one.name, isOn: Binding { !skipped.contains(one.id) } set: { show in
                     model.change(setting, of: plugin, to: (skipped.filter { $0 != one.id } + (show ? [] : [one.id])).joined(separator: "\n"))
@@ -183,23 +184,26 @@ struct SettingField: View {
         case .toggle:
             Toggle(setting.label, isOn: Binding { model.setting(setting, of: plugin) == "true" } set: { model.change(setting, of: plugin, to: $0 ? "true" : "false") })
         case .choice:
-            Picker(setting.label, selection: Binding { model.setting(setting, of: plugin) } set: { model.change(setting, of: plugin, to: $0) }) {
+            Choice(setting.label, selection: Binding { model.setting(setting, of: plugin) } set: { model.change(setting, of: plugin, to: $0) }) {
                 ForEach(setting.options ?? [], id: \.self) { Text($0) }
             }
         case .lines:
             VStack(alignment: .leading, spacing: 6) {
                 Text(setting.label)
-                TextEditor(text: $text).font(.body).scrollContentBackground(.hidden).frame(height: 96).padding(6)
-                    .background(.background.secondary, in: .rect(cornerRadius: 8)).overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
-                    .focused($editing).accessibilityLabel(setting.label)
-                if let hint = setting.hint { Text(hint).font(.callout).foregroundStyle(.secondary) }
+                TextEditor(text: $text).font(.system(size: 13)).scrollContentBackground(.hidden).frame(height: 96).padding(2)
+                    .inputBox(focused: editing).focused($editing).accessibilityLabel(setting.label)
+                if let hint = setting.hint { Text(hint).font(.small).foregroundStyle(Look.quiet) }
             }
             .onAppear { text = model.setting(setting, of: plugin) }
             .onDisappear(perform: save)
             .onChange(of: editing) { if !editing { save() } }
         case .text, .secret:
-            Group {
-                if setting.kind == .secret { SecureField(setting.label, text: $text, prompt: Text("Kept in your keychain")) } else { TextField(setting.label, text: $text) }
+            VStack(alignment: .leading, spacing: 6) {
+                Text(setting.label).accessibilityHidden(true)
+                Group {
+                    if setting.kind == .secret { SecureField(setting.label, text: $text, prompt: Text("Kept in your keychain")) } else { TextField(setting.label, text: $text, prompt: Text("")) }
+                }.labelsHidden().inputBox(focused: editing)
+                if let hint = setting.hint { Text(hint).font(.small).foregroundStyle(Look.quiet) }
             }
             .focused($editing)
             .onAppear { text = model.setting(setting, of: plugin) }

@@ -2,8 +2,8 @@
 **Turn the dial pad from an old Cisco conference phone into a screen and keypad for your computer.**
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/servers-dark.png">
-  <img alt="The Softkey app showing the dial pad. Its screen lists four servers, one of them down." src="docs/images/servers.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.png">
+  <img alt="The Softkey app’s Overview, with the dial pad in the middle, what is on its keys, and a graph of how busy the Mac is. The readings are made up for the picture." src="docs/images/overview.png">
 </picture>
 
 The Cisco 8831 conference phone has a separate dial pad on a cable: a crisp 396 x 162 backlit screen, 23 proper keys and a couple of lights. Inside, it's an ordinary USB device. Softkey gives it a new job on your desk or in your rack, showing the time, your servers or your music, with real keys to press.
@@ -29,7 +29,7 @@ The Cisco 8831 conference phone has a separate dial pad on a cable: a crisp 396 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/plugins-dark.png">
-  <img alt="The Plugins area, with Clock and This Computer under Basics, and Now Playing and Servers under Optional" src="docs/images/plugins.png">
+  <img alt="The Plugins area, with Clock and This Computer under Basics, and Home Assistant, Now Playing, Servers and Calendar under Optional" src="docs/images/plugins.png">
 </picture>
 
 ## Getting started
