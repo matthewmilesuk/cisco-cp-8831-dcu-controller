@@ -9,6 +9,14 @@ The V02 and V03 model switches a ST (STMicroelectronics) microcontroller. A `STM
 
 As far as I can tell the communication protocol is identical. The USB device/vendor ID may be different.
 
+## Getting started
+```
+pip install -r requirements.txt      # needs Python 3.10 or later
+python3 example/system_info.py
+```
+
+`cisco_8831_dcu.py` is the whole driver, and starts with a short example of its own.
+
 ## USB Cable
 I believe this is the biggest hurdle that has stopped anyone casually poking this device:
 - The stock USB connection is a male MicroUSB. The sort I would most commonly associate with a 2010 era phone charger.
@@ -22,20 +30,33 @@ The best (cheapest) method I have used is to take a regular USB-A cable and spli
 - The "USB-A male to USB-A male" does have some uses, but feels like a power extension cord with 2 male sockets (most use cases it is a bad idea).
 
 ### USB Device Permission
-As root add a udev rule and then `udevadm control --reload && udevadm trigger` to reload the rules. When the specific device is added it will have the more open permissions added.  
-A more rigid group-based access makes more sense (like the dialout group) and a non-privileged user/service running the python code for screen management.  
+By default only root can open the device. This lets one group in as well, so the program using the screen does not need to run as root:
+
+```
+sudo groupadd --system dcu
+sudo usermod -aG dcu YOUR_USER      # log out and in again afterwards
+```
+
+Save the rules below, then reload with `sudo udevadm control --reload && sudo udevadm trigger`.
 
 ```
 #/etc/udev/rules.d/99-lcd-keypad.rules
-#Product: Composite HID Mouse and CDC Serial Example (everyone has read/write)
-SUBSYSTEM=="usb", ATTRS{idVendor}=="1cbe", ATTRS{idProduct}=="0009", MODE="0666"
+#Product: Composite HID Mouse and CDC Serial Example (the dcu group has read/write)
+SUBSYSTEM=="usb", ATTRS{idVendor}=="1cbe", ATTRS{idProduct}=="0009", MODE="0660", GROUP="dcu"
 
 #Product: Device Firmware Upgrade (root only)
-SUBSYSTEM=="usb", ATTRS{idVendor}=="1cbe", ATTRS{idProduct}=="00ff", MODE="0660"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="1cbe", ATTRS{idProduct}=="00ff", MODE="0600"
 ```
 
+### Security notes
+- Anyone who can open the device can read every key pressed and draw anything on the screen. That is why the rule names a group and does not use `MODE="0666"`.
+- The unit also appears as a serial port (`/dev/ttyACM0`) with a console that needs no password. Its `bdfu` command starts firmware update mode. On most systems the `dialout` group can open it, so be careful who is in that group.
+- Nothing proves who is pressing the keys. If a key does something disruptive, ask for confirmation first.
+- The last picture stays on the screen after your program ends. Call `dcu.lcd.clear()` first if it should not.
+- `1cbe:0009` is Texas Instruments' ID for its example code, so another TI based gadget may have it too.
+
 ## Trying it without the hardware
-`simulator.py` stands in for the USB device and draws the screen to an image. It needs `pyusb` and `Pillow`, but no DCU. Your program does not need to change:
+`simulator.py` stands in for the USB device and draws the screen to an image. It needs no DCU, only the packages in `requirements.txt`. Your program does not need to change:
 
 ```
 python3 simulator.py example/system_info.py --keys "down down" --seconds 2 --save shot.png
