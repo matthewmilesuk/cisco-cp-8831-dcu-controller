@@ -20,8 +20,8 @@ purge)
     if [ -e /etc/softkey/.made-dcu ] && getent group dcu >/dev/null; then
         delgroup --quiet --system --only-if-empty dcu 2>/dev/null || true
     fi
-    # Settings, and any plugins that were added
-    rm -rf /etc/softkey /etc/systemd/system/softkey.service.d
+    # Settings, any plugins that were added, and what plugins had kept
+    rm -rf /etc/softkey /var/lib/softkey /etc/systemd/system/softkey.service.d
     ;;
 *)
     exit 0

@@ -489,6 +489,11 @@ class PackageTest(unittest.TestCase):
         depends = re.search(r'^Depends: (.*)', (self.root / 'DEBIAN/control').read_text(), re.M)[1]
         self.assertLessEqual(set(wanted), {part.split()[0] for part in depends.split(', ')})
 
+    def test_purge_leaves_nothing_behind(self):
+        kept = re.search(r'^StateDirectory=(.*)', (HERE.parent / 'linux/softkey.service').read_text(), re.M)[1]
+        purge = (self.root / 'DEBIAN/postrm').read_text().split('purge)')[1].split(';;')[0]
+        self.assertRegex(purge, rf'rm -rf .*/var/lib/{kept}\b')
+
     def test_same_ping_setting_as_the_installer(self):
         def ping(script):
             return re.search(r'^# Some systems let nobody.*?^esac$', script, re.M | re.S)[0]
