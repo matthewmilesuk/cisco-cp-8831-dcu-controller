@@ -268,32 +268,41 @@ final class AppModel {
         for (folder, isBuiltIn) in [(own, true), (extras, false), (Self.pluginFolder, false)] {
             guard let folder, let inside = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isDirectoryKey]) else { continue }
             for item in inside.sorted(by: { $0.path < $1.path }) where item.hasDirectoryPath { add(item, isBuiltIn: isBuiltIn) }
+            if folder == extras { add(Plugin(CalendarPlugin.manifest, inside: CalendarPlugin(source: calendars))) }
         }
         redraw()
     }
 
+    #if DEBUG
+    /// Design pictures never go near your real calendars
+    @ObservationIgnored let calendars: any CalendarSource = CommandLine.arguments.contains("--snapshots") ? PretendCalendar.example() : MacCalendars()
+    #else
+    @ObservationIgnored let calendars: any CalendarSource = MacCalendars()
+    #endif
+
     private func add(_ folder: URL, isBuiltIn: Bool) {
-        do {
-            let plugin = try Plugin(folder: folder, isBuiltIn: isBuiltIn)
-            guard !plugins.contains(where: { $0.id == plugin.id }) else { return problems.append("\(folder.lastPathComponent): another plugin already uses this id") }
-            plugin.onUpdate = { [weak self, id = plugin.id] page in
-                guard let self, route == .page(PageID(id, page)) else { return }
-                if question != nil { checkQuestion() } else { redraw() }
+        do { add(try Plugin(folder: folder, isBuiltIn: isBuiltIn)) } catch { problems.append("\(folder.lastPathComponent): \(error.localizedDescription)") }
+    }
+
+    private func add(_ plugin: Plugin) {
+        guard !plugins.contains(where: { $0.id == plugin.id }) else { return problems.append("\(plugin.folder.lastPathComponent): another plugin already uses this id") }
+        plugin.onUpdate = { [weak self, id = plugin.id] page in
+            guard let self, route == .page(PageID(id, page)) else { return }
+            if question != nil { checkQuestion() } else { redraw() }
+        }
+        plugin.onAlert = { [weak self, weak plugin] sound in
+            if let self, let plugin, let text = plugin.alert, let answering, answering.plugin === plugin, Date() < answering.until {
+                // What the key did, such as the new volume. Shown over any page for a moment, then gone.
+                plugin.clearAlert()
+                return flash(PageContent(title: plugin.manifest.name, big: text))
             }
-            plugin.onAlert = { [weak self, weak plugin] sound in
-                if let self, let plugin, let text = plugin.alert, let answering, answering.plugin === plugin, Date() < answering.until {
-                    // What the key did, such as the new volume. Shown over any page for a moment, then gone.
-                    plugin.clearAlert()
-                    return flash(PageContent(title: plugin.manifest.name, big: text))
-                }
-                self?.wake()
-                if sound { NSSound(named: "Glass")?.play() }
-                self?.redraw()
-            }
-            plugin.onHome = { [weak self, id = plugin.id] in if case .page(let page) = self?.route, page.plugin == id { self?.go(.home) } }
-            plugins.append(plugin)
-            if isOn(plugin) { plugin.start(settings: settings(for: plugin)) }
-        } catch { problems.append("\(folder.lastPathComponent): \(error.localizedDescription)") }
+            if plugin?.alert != nil { self?.wake() }        // but not when it goes away
+            if sound { NSSound(named: "Glass")?.play() }
+            self?.redraw()
+        }
+        plugin.onHome = { [weak self, id = plugin.id] in if case .page(let page) = self?.route, page.plugin == id { self?.go(.home) } }
+        plugins.append(plugin)
+        if isOn(plugin) { plugin.start(settings: settings(for: plugin)) }
     }
 
     enum Group: String, CaseIterable { case basic = "Basics", optional = "Optional", added = "Added by You" }

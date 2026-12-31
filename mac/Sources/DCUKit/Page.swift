@@ -37,6 +37,7 @@ public struct PageContent: Codable, Equatable, Sendable {
             return text.isEmpty ? "Are you sure?" : text
         }
     }
+    private enum CodingKeys: CodingKey { case title, detail, big, lines, bars, tiles, keys, confirm, image }     // all that a plugin can send
     public var title: String?       // top left
     public var detail: String?      // top right
     public var big: String?         // the one thing people look for
@@ -45,10 +46,17 @@ public struct PageContent: Codable, Equatable, Sendable {
     public var tiles: [Tile]?       // up to 9, laid out like the number keys
     public var keys: [String]?      // soft keys 2 to 4. The first is always Back.
     public var confirm: Confirm?
+    var isAgenda = false            // for the calendar: a smaller big line, so three more fit
     public var image: String?       // or draw it yourself: 8100 bytes of pixels, base64
 
     public init(title: String? = nil, detail: String? = nil, big: String? = nil, lines: [String]? = nil,
                 bars: [Bar]? = nil, tiles: [Tile]? = nil, keys: [String]? = nil, confirm: Confirm? = nil) {
+        self.init(title: title, detail: detail, big: big, lines: lines, bars: bars, tiles: tiles, keys: keys, confirm: confirm, isAgenda: false)
+    }
+
+    init(title: String? = nil, detail: String? = nil, big: String? = nil, lines: [String]? = nil, bars: [Bar]? = nil, tiles: [Tile]? = nil,
+         keys: [String]? = nil, confirm: Confirm? = nil, isAgenda: Bool) {
+        self.isAgenda = isAgenda
         self.confirm = confirm
         self.title = title; self.detail = detail; self.big = big; self.lines = lines
         self.bars = bars; self.tiles = tiles; self.keys = keys
@@ -73,7 +81,7 @@ public enum PageRenderer {
                 pen.tiles(tiles, top: top)
             } else {
                 if let big = page.big {
-                    let room: CGFloat = page.lines == nil && page.bars == nil ? 100 : 62
+                    let room: CGFloat = page.isAgenda ? 33 : page.lines == nil && page.bars == nil ? 100 : 62
                     let size = pen.fit(big, width: 380, height: room)
                     pen.text(big, x: 8, baseline: top + size * 0.80, size: size)
                     top += size * 0.80 + 14

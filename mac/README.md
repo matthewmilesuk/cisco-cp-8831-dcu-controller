@@ -51,6 +51,7 @@ scripts/test.sh
 - **Locked or asleep:** the backlight goes off, your pages are hidden and only volume and mute work.
 - **Keys that need confirming:** if a plugin says a key does something disruptive, Softkey shows a two-digit code to type on the number keys within 15 seconds. Any other ending, such as the wrong code, Cancel, Home or locking the Mac, means nothing is done.
 - **In the dark:** the first key press only turns the light on.
+- **Calendar:** off until you turn it on, and then macOS asks if Softkey may see your calendars. It needs full access, as macOS has nothing smaller, but only reads them. It shows what's next, with a light, silent reminder beforehand if you want one. Events you've declined are left out. If you said no, change it in System Settings > Privacy & Security > Calendars. As the app isn't signed by an Apple developer, macOS may ask again after each update.
 - **Now Playing:** an optional plugin for Music and Spotify. macOS asks before letting Softkey talk to each one. If you said no, change it in System Settings > Privacy & Security > Automation.
 - **Local network:** macOS may ask to allow this when you turn on a plugin like Servers or Home Assistant. If you say no, everything looks down. Change it in System Settings > Privacy & Security > Local Network.
 

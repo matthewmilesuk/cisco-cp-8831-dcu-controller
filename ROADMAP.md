@@ -39,7 +39,7 @@ V01, V02 and V03 units are on their way. For each one:
 - [x] Confirm steps, as on Linux
 - [x] The Home Assistant plugin, tested with a pretend one so far
 - [ ] Home Assistant, for real
-- [ ] Calendar plugin: what's next, and how long until it starts
+- [x] Calendar plugin: what's next, and how long until it starts. Tested with made-up events so far.
 
 ## Later: no computer needed
 An ESP32 version. The dial pad plugs into a small board that joins the network, with a web page for setting it up.

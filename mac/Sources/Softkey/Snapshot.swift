@@ -45,6 +45,29 @@ import SwiftUI
                 try? await Task.sleep(for: .seconds(2))
                 capture(window, to: folder.appending(path: "servers\(ending).png"))
             }
+            if let plugin = model.plugins.first(where: { $0.id == "calendar" }), model.calendars is PretendCalendar {
+                print((model.calendars as? PretendCalendar)?.looks == 0 ? "ok  " : "FAIL", "calendars are left alone until it is turned on")
+                model.setOn(plugin, true)
+                model.go(.page(PageID("calendar", "next")))
+                try? await Task.sleep(for: .seconds(2))
+                capture(window, to: folder.appending(path: "calendar\(ending).png"))
+                await pressAll(model, [.soft3])
+                print(plugin.pages["next"]?.big == "Call the plumber" ? "ok  " : "FAIL", "Later goes to the one after")
+                model.setLocked(true); try? await Task.sleep(for: .milliseconds(300))
+                let locked = (model.pad.connection as? SimulatedDCU)?.current.glass
+                model.setLocked(false)
+                print(locked != nil && locked != model.pad.look.screen ? "ok  " : "FAIL", "locked: the calendar is hidden")
+                let panel = NSWindow(contentViewController: NSHostingController(rootView: Form { PluginSettings(plugin: plugin, title: "Settings"); PluginAccess(manifest: plugin.manifest, isInside: true) }.formStyle(.grouped).frame(width: 520, height: 520).environment(model)))
+                panel.isReleasedWhenClosed = false
+                panel.orderFrontRegardless()
+                try? await Task.sleep(for: .seconds(1.5))
+                capture(panel, to: folder.appending(path: "calendar-settings\(ending).png"))
+                (model.calendars as? PretendCalendar)?.answer(.refused)
+                try? await Task.sleep(for: .seconds(1.5))
+                capture(panel, to: folder.appending(path: "calendar-refused\(ending).png"))
+                panel.close()
+                model.setOn(plugin, false)
+            }
             // A made-up track, as opening Music here would be rude
             let sample = AppModel.pluginFolder.appending(path: "sample")
             try? FileManager.default.createDirectory(at: sample, withIntermediateDirectories: true)
@@ -122,7 +145,7 @@ import SwiftUI
         guard let unit = model.pad.connection as? SimulatedDCU else { return print("FAIL no pretend unit") }
         await pause(1)
         expect("starts on home, lit", model.route == .home && unit.current.backlight)
-        expect("basics on, optional off", model.plugins.allSatisfy { model.isOn($0) == (model.group(of: $0) == .basic) } && model.plugins.count == 5)
+        expect("basics on, optional off", model.plugins.allSatisfy { model.isOn($0) == (model.group(of: $0) == .basic) } && model.plugins.count == 6)
         expect("optional pages stay out of the way", !model.allPages.contains { $0.plugin == "servers" })
         await press(.soft1); await press(.five); await press(.nine)
         expect("timer opens and takes digits", model.plugin(of: PageID("clock", "timer"))?.pages["timer"]?.big == "0:59")

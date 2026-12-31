@@ -83,6 +83,15 @@ public struct Manifest: Codable, Equatable, Sendable {
     }
 }
 
+/// A plugin that is part of the app, for what macOS only lets the app itself do
+@MainActor public protocol InsidePlugin: AnyObject {
+    func start(settings: [String: String], send: @escaping (Reply) -> Void)
+    func refresh(_ page: String, hours: String)
+    func press(_ key: String)
+    func stop()
+}
+public enum Reply { case page(String, PageContent), alert(String?, sound: Bool) }
+
 /// One plugin, running as its own program. It reads and writes lines of JSON. See plugins/README.md.
 /// A script runs inside `softkey-script`, which does the same on its behalf.
 @MainActor @Observable
@@ -98,6 +107,8 @@ public final class Plugin: Identifiable {
     public let manifest: Manifest
     public let folder: URL
     public let isBuiltIn: Bool
+    /// If it is part of the app, rather than a program
+    public let inside: (any InsidePlugin)?
     public nonisolated var id: String { manifest.id }
     public private(set) var status = Status.off
     public private(set) var pages: [String: PageContent] = [:]
@@ -117,13 +128,33 @@ public final class Plugin: Identifiable {
     public init(folder: URL, isBuiltIn: Bool) throws {
         self.folder = folder
         self.isBuiltIn = isBuiltIn
+        inside = nil
         manifest = try Manifest.load(from: folder)
+    }
+
+    public init(_ manifest: Manifest, inside: any InsidePlugin) {
+        folder = Bundle.main.bundleURL
+        isBuiltIn = false
+        self.inside = inside
+        self.manifest = manifest
     }
 
     public func start(settings: [String: String]) {
         stop()
         generation += 1
         let mine = generation
+        if let inside {
+            status = .running
+            return inside.start(settings: settings) { [weak self] reply in
+                guard let self, generation == mine else { return }
+                switch reply {
+                case .page(let page, let content):
+                    pages[page] = content
+                    onUpdate(page)
+                case .alert(let text, let sound): change(alert: text, sound: sound)
+                }
+            }
+        }
         let process = Process(), toPlugin = Pipe(), fromPlugin = Pipe(), errors = Pipe()
         var opening: [String: Any] = ["type": "start", "settings": settings]
         if let script = manifest.script {
@@ -194,6 +225,7 @@ public final class Plugin: Identifiable {
             try? input?.close()
             DispatchQueue.global().asyncAfter(deadline: .now() + 1) { if process.isRunning { process.terminate() } }
         }
+        inside?.stop()
         process = nil
         input = nil
         status = .off
@@ -203,10 +235,14 @@ public final class Plugin: Identifiable {
 
     /// "24" or "12", how the person likes to see the time
     public var hours = "24"
-    public func refresh(_ page: String) { send(["type": "refresh", "page": page, "hours": hours]) }
+    public func refresh(_ page: String) {
+        if let inside { return inside.refresh(page, hours: hours) }
+        send(["type": "refresh", "page": page, "hours": hours])
+    }
     /// The page is nil for a key it asked to have from everywhere
     /// `confirmed` only once the person has typed the code
     public func press(_ key: String, on page: String?, confirmed: Bool = false) {
+        if let inside { return inside.press(key) }
         var message: [String: Any] = ["type": "key", "page": page ?? NSNull(), "key": key]
         if confirmed { message["confirmed"] = true }
         send(message)
@@ -243,13 +279,16 @@ public final class Plugin: Identifiable {
             onUpdate(page)
         case "home": onHome()
         case "alert":
-            let new = message.text.flatMap { $0.isEmpty ? nil : $0 }
-            guard new != alert else { return }
-            alert = new
-            onAlert(new != nil && message.sound == true)
+            change(alert: message.text.flatMap { $0.isEmpty ? nil : $0 }, sound: message.sound == true)
         case "log": note(message.text ?? "")
         default: note("Unknown message type: \(message.type)")
         }
+    }
+
+    private func change(alert new: String?, sound: Bool) {
+        guard new != alert else { return }
+        alert = new
+        onAlert(new != nil && sound)
     }
 
     /// The alert has been seen

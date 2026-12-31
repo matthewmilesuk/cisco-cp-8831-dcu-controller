@@ -91,14 +91,14 @@ struct PluginsView: View {
                 }.scrollIndicators(.never)
             }
             PluginSettings(plugin: plugin, title: "Settings")
-            PluginAccess(manifest: plugin.manifest)
+            PluginAccess(manifest: plugin.manifest, isInside: plugin.inside != nil)
             if let link = model.link(of: plugin) { Section { LabeledContent("Came From") { Text(link).textSelection(.enabled) } } }
             if !plugin.log.isEmpty {
                 Section("Messages") { Text(plugin.log.suffix(12).joined(separator: "\n")).font(.system(.callout, design: .monospaced)).textSelection(.enabled) }
             }
             Section {
                 HStack {
-                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([plugin.folder]) }
+                    if plugin.inside == nil { Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([plugin.folder]) } }
                     Button("Restart") { model.restart(plugin) }.disabled(!model.isOn(plugin))
                     Spacer()
                     if model.group(of: plugin) == .added { Button("Remove…", role: .destructive) { removing = true } }
@@ -115,18 +115,20 @@ struct PluginsView: View {
 /// What a plugin can get at. Shown before one is added from a link, and afterwards.
 struct PluginAccess: View {
     let manifest: Manifest
+    var isInside = false
     var body: some View {
         Section {
             ForEach(manifest.uses ?? ["It has not said"], id: \.self) { Text($0) }
         } header: { Text("What It Says It Uses") } footer: {
-            if manifest.script == nil { Text("This plugin is a program with the same access to your Mac as any other app. This list is its own word, so only turn on plugins you trust.") }
+            if isInside { Text("This is part of Softkey. It only reads your calendars, but macOS has no smaller choice than full access.") }
+            else if manifest.script == nil { Text("This plugin is a program with the same access to your Mac as any other app. This list is its own word, so only turn on plugins you trust.") }
         }
-        Section {
+        if !isInside { Section {
             ForEach(manifest.places.map { $0.isEmpty ? ["Nowhere"] : $0 } ?? ["Anywhere"], id: \.self) { Text($0) }
         } header: { Text("Where It Can Connect") } footer: {
             Text(manifest.script == nil ? "Softkey can’t hold a program to a list of places."
                  : "Softkey holds this plugin to these places. It can’t see your files or other apps, only its own settings.")
-        }
+        } }
     }
 }
 
