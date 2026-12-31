@@ -1,6 +1,6 @@
 {
   "id": "this-computer",
-  "name": "This Computer",
+  "name": "This computer",
   "summary": "Its address, and how busy it is",
   "version": "1.0",
   "author": "Softkey",
@@ -11,7 +11,7 @@
     { "id": "load", "name": "Load", "refresh": 5 }
   ],
   "settings": [
-    { "key": "disk", "label": "Disk to Show", "kind": "text", "initial": "/" }
+    { "key": "disk", "label": "Disk to show", "kind": "text", "initial": "/" }
   ],
   "uses": ["This computer's name, address, memory and disk space"]
 }

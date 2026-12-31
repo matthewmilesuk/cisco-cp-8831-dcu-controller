@@ -1,7 +1,7 @@
 # Softkey for Mac
 Turns the 8831 dial pad into a screen and keypad for your Mac. What it shows comes from plugins, and [anyone can write one](../plugins/README.md).
 
-**Overview** shows the dial pad, what's on its keys, how busy your Mac is and, with the Servers plugin, whether each server has answered in the last hour and how quickly. The readings are real, start when you open Softkey and aren't kept when you quit.
+**Overview** shows the dial pad, what's on its keys, how busy your Mac is and, with the Servers plugin, whether each server has answered in the last hour and how quickly. The readings are real, start when you open Softkey and aren't kept when you quit. **Keys** lists what each key opens. Choose one to try it on the dial pad and change its settings.
 
 Out of the box you get a clock, world clock, timer, stopwatch, your Mac's address and how busy it is. The volume and mute keys work from any page. Everything else is a plugin, and all of them can be turned off.
 
@@ -51,6 +51,7 @@ A debug build can try an update from a folder on your own Mac, using `SOFTKEY_TE
 | :--- | :--- |
 | `Sources/DCUKit` | The dial pad itself: USB, packets, drawing, and running plugins. No windows. |
 | `Sources/Softkey` | The app |
+| `Sources/DCUKit/Design.swift` | Every colour and size the app uses. They match `../esp32/web/design.css`, and a test fails if they stop matching. |
 | `Sources/softkey-script` | Runs a JavaScript plugin. Each has a copy of its own, so one that goes wrong can be stopped without harming the rest. |
 | `../plugins/basics` | The basics. They come with the app and start switched on. |
 | `../plugins/optional` | Optional ones. They come with the app and start switched off. |
@@ -72,7 +73,7 @@ A debug build can try an update from a folder on your own Mac, using `SOFTKEY_TE
 - **Local network:** macOS may ask to allow this when you turn on a plugin like Servers or Home Assistant. If you say no, everything looks down. Change it in System Settings > Privacy & Security > Local Network.
 
 ## Still to find out from a real unit
-- Whether macOS lets the app open the unit, and whether a V02 has the same USB ID. If not, Hardware > Not Finding It? lets you pick it by hand.
+- Whether macOS lets the app open the unit, and whether a V02 has the same USB ID. If not, Hardware > Choose it by hand lets you pick it.
 - Which byte is red for the key lights. The mute key can only be red, so it's sent both. The call key may light up purple until this is settled.
 - How it copes with being unplugged for real
 

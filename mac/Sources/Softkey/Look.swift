@@ -1,105 +1,108 @@
 import AppKit
+import DCUKit
 import SwiftUI
 
-/// The look, shared with the other versions: flat panels split by hairlines, one blue, and live lines in cyan and purple
-enum Look {
-    static let page = colour(0xffffff, 0x131518)
-    static let bar = colour(0xf3f4f6, 0x1e2126)         // chips, inputs, bars
-    static let line = colour(0xe3e6ea, 0x2b2f36, strongLight: 0x8a919b, strongDark: 0x7d8590)
-    static let ring = colour(0xd5dae0, 0x3b414a, strongLight: 0x6b727c, strongDark: 0x9aa2ad)
-    static let text = colour(0x212327, 0xe8eaed)
-    static let quiet = colour(0x5a626d, 0xa3abb6, strongLight: 0x3b424c, strongDark: 0xc9cfd7)
-    static let accent = colour(0x0062e0, 0x4d9fff)
-    static let filled = colour(0x0062e0, 0x1f6fd6)      // behind white text
-    static let cyan = colour(0x00b8e6, 0x22c5f0)
-    static let cyanText = colour(0x00799c, 0x22c5f0)
-    static let purple = colour(0x8b2fc9, 0xc07bf2)
-    static let amber = colour(0xe0a800, 0xf2c200)
-    static let amberText = colour(0x8a6100, 0xf2c200)
-    static let good = colour(0x2ab566, 0x2ab566)
-    static let goodText = colour(0x14803f, 0x4fd68a)
-    static let bad = colour(0xe5383b, 0xe5383b)
-    static let badText = colour(0xc4262a, 0xff7b7f)
-
-    /// The strong ones are for Increase Contrast
-    private static func colour(_ light: UInt32, _ dark: UInt32, strongLight: UInt32? = nil, strongDark: UInt32? = nil) -> Color {
-        Color(nsColor: NSColor(name: nil) { appearance in
+/// The look: a plain page, thin lines, small type, and colour only where it means something.
+/// The values are in Design.swift. These are the parts made from them.
+extension Color {
+    /// With Increase Contrast on, lines and quiet words move up to the next stronger one
+    init(_ tone: Design.Tone) {
+        let strong = [Design.line: Design.line3, Design.line2: Design.text3, Design.line3: Design.text3, Design.grid: Design.line3, Design.text3: Design.text2, Design.text2: Design.text1][tone] ?? tone
+        self.init(nsColor: NSColor(name: nil) { appearance in
             let kind = appearance.bestMatch(from: [.aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua]) ?? .aqua
             let hex = switch kind {
-            case .darkAqua: dark
-            case .accessibilityHighContrastDarkAqua: strongDark ?? dark
-            case .accessibilityHighContrastAqua: strongLight ?? light
-            default: light
+            case .darkAqua: tone.dark
+            case .accessibilityHighContrastDarkAqua: strong.dark
+            case .accessibilityHighContrastAqua: strong.light
+            default: tone.light
             }
             return NSColor(srgbRed: Double(hex >> 16 & 255) / 255, green: Double(hex >> 8 & 255) / 255, blue: Double(hex & 255) / 255, alpha: 1)
         })
     }
 }
+extension ShapeStyle where Self == Color { static func tone(_ tone: Design.Tone) -> Color { Color(tone) } }
 
 extension Font {
-    static let heading = Font.system(size: 14, weight: .semibold)
-    static let small = Font.system(size: 12)
+    static let title = Font.system(size: 15, weight: .semibold)
+    static let heading = Font.system(size: 13, weight: .semibold)
+    static let body13 = Font.system(size: 13)
+    static let label = Font.system(size: 11)
+    static let code = Font.system(size: 13, design: .monospaced)
 }
 
 extension View {
-    /// A flat panel with a hairline round it
-    func panel(_ padding: CGFloat = 14) -> some View {
-        self.padding(padding).background(Look.page, in: .rect(cornerRadius: 4)).overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Look.line))
-    }
-
-    /// A box to type in
-    func inputBox(focused: Bool) -> some View {
-        textFieldStyle(.plain).padding(.horizontal, 8).padding(.vertical, 5).background(Look.bar, in: .rect(cornerRadius: 4))
-            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(focused ? Look.accent : Look.line, lineWidth: focused ? 2 : 1))
-    }
-
     /// Everything in a window starts from this
-    func softkeyLook() -> some View { font(.system(size: 13)).foregroundStyle(Look.text).tint(Look.accent) }
+    func softkeyLook() -> some View { font(.body13).monospacedDigit().foregroundStyle(.tone(Design.text2)).tint(Color(Design.blueText)) }
+
+    /// A card is the colour of the page, with a thin line round it
+    func card(padding: CGFloat = Design.gap3, line: Bool = true) -> some View {
+        self.padding(padding).background(Color(Design.bg), in: .rect(cornerRadius: Design.corner))
+            .overlay { if line { RoundedRectangle(cornerRadius: Design.corner).strokeBorder(Color(Design.line)) } }
+    }
+
+    func inputBox(focused: Bool) -> some View { modifier(InputBox(focused: focused)) }
 }
 
-struct Hairline: View { var body: some View { Rectangle().fill(Look.line).frame(height: 1).accessibilityHidden(true) } }
+/// A soft box to type in: a grey line under the pointer, a blue one while typing
+private struct InputBox: ViewModifier {
+    let focused: Bool
+    @Local private var isOver = false
+    func body(content: Content) -> some View {
+        content.textFieldStyle(.plain).foregroundStyle(.tone(Design.text1)).padding(.horizontal, Design.gap2).padding(.vertical, 6).frame(minHeight: Design.control)
+            .background(Color(Design.soft), in: .rect(cornerRadius: Design.corner))
+            .overlay(RoundedRectangle(cornerRadius: Design.corner).strokeBorder(focused ? Color(Design.blueText) : isOver ? Color(Design.line2) : .clear, lineWidth: focused ? 2 : 1))
+            .onHover { isOver = $0 }
+    }
+}
 
-/// A form as a column of panels, instead of the system's rounded groups
-struct PanelForm: FormStyle {
+/// Ink for a row in a list. On the Mac's own strong highlight every word turns white.
+struct RowInk: ViewModifier {
+    let tone: Design.Tone
+    @Environment(\.backgroundProminence) private var ground
+    func body(content: Content) -> some View { content.foregroundStyle(.tone(ground == .increased ? Design.onSolid : tone)) }
+}
+extension View { func rowInk(_ tone: Design.Tone) -> some View { modifier(RowInk(tone: tone)) } }
+
+struct Hairline: View { var body: some View { Rectangle().fill(Color(Design.line)).frame(height: 1).accessibilityHidden(true) } }
+
+/// A form as a column of cards. In a side panel the ground is tinted and the cards have no line.
+struct CardForm: FormStyle {
+    var isSide = false
     var scrolls = true
     func makeBody(configuration: Configuration) -> some View {
-        let panels = VStack(spacing: 10) {
+        let cards = VStack(spacing: Design.gap2) {
             ForEach(sections: configuration.content) { section in
-                VStack(alignment: .leading, spacing: 0) {
-                    if !section.header.isEmpty { section.header.font(.heading).padding(.bottom, 7).accessibilityAddTraits(.isHeader) }
-                    Group(subviews: section.content) { rows in
-                        ForEach(rows.indices, id: \.self) { i in
-                            if i > 0 { Hairline() }
-                            rows[i].frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 7)
-                        }
-                    }
-                    if !section.footer.isEmpty { section.footer.font(.small).foregroundStyle(Look.quiet).fixedSize(horizontal: false, vertical: true).padding(.top, 5) }
-                }.panel()
+                VStack(alignment: .leading, spacing: Design.gap2) {
+                    if !section.header.isEmpty { section.header.font(.heading).foregroundStyle(.tone(Design.text1)).accessibilityAddTraits(.isHeader) }
+                    ForEach(subviews: section.content) { row in row.frame(maxWidth: .infinity, alignment: .leading) }
+                    if !section.footer.isEmpty { section.footer.font(.label).foregroundStyle(.tone(Design.text3)).fixedSize(horizontal: false, vertical: true) }
+                }.card(padding: isSide ? Design.gap4 : Design.gap3, line: !isSide)
             }
         }
-        .padding(12)
-        .labeledContentStyle(Row()).toggleStyle(RowSwitch()).buttonStyle(Outlined()).softkeyLook()
-        if scrolls { ScrollView { panels }.background(Look.page) } else { panels.background(Look.page) }
+        .padding(Design.gap3)
+        .labeledContentStyle(Fact()).toggleStyle(RowSwitch()).buttonStyle(Plain()).softkeyLook()
+        let ground = Color(isSide ? Design.panel : Design.bg)
+        if scrolls { ScrollView { cards }.background(ground) } else { cards.background(ground) }
     }
 }
 
-/// The name on the left, and what it is on the right
-struct Row: LabeledContentStyle {
+/// The name on the left, the value on the right
+struct Fact: LabeledContentStyle {
     func makeBody(configuration: Configuration) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
+        HStack(alignment: .firstTextBaseline, spacing: Design.gap3) {
             configuration.label
             Spacer(minLength: 0)
-            configuration.content.foregroundStyle(Look.quiet).multilineTextAlignment(.trailing).monospacedDigit()
-        }
+            configuration.content.foregroundStyle(.tone(Design.text3)).multilineTextAlignment(.trailing)
+        }.frame(minHeight: 20)
     }
 }
 
 struct RowSwitch: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Design.gap3) {
             configuration.label.accessibilityHidden(true)
             Spacer(minLength: 0)
-            Toggle(isOn: configuration.$isOn) { configuration.label }.labelsHidden().toggleStyle(.switch).controlSize(.small)
+            Toggle(isOn: configuration.$isOn) { configuration.label }.labelsHidden().toggleStyle(.switch).controlSize(.mini).tint(Color(Design.blue))
         }
     }
 }
@@ -112,8 +115,8 @@ struct Choice<Value: Hashable, Options: View>: View {
     @ViewBuilder var options: Options
     init(_ title: String, selection: Binding<Value>, isLong: Bool = false, @ViewBuilder options: () -> Options) { self.title = title; _selection = selection; self.isLong = isLong; self.options = options() }
     var body: some View {
-        let picker = Picker(title, selection: $selection) { options }.labelsHidden()
-        HStack(spacing: 12) {
+        let picker = Picker(title, selection: $selection) { options }.labelsHidden().tint(Color(Design.text1))
+        HStack(spacing: Design.gap3) {
             Text(title).fixedSize().layoutPriority(1).accessibilityHidden(true)
             Spacer(minLength: 0)
             if isLong { ViewThatFits(in: .horizontal) { picker.fixedSize(); picker } } else { picker.fixedSize() }
@@ -121,80 +124,112 @@ struct Choice<Value: Hashable, Options: View>: View {
     }
 }
 
-struct Outlined: ButtonStyle {
-    var wide = false
+// Buttons. One solid one in a window at most.
+
+private struct ButtonFace: View {
+    let label: ButtonStyleConfiguration.Label
+    var words: Design.Tone, line: Design.Tone? = nil, ground: Design.Tone? = nil, over: Design.Tone
+    var isWide = false, isPressed = false
     @Environment(\.isEnabled) private var isEnabled
-    func makeBody(configuration: Configuration) -> some View {
-        let colour = configuration.role == .destructive ? Look.badText : Look.accent
-        configuration.label.font(.system(size: 13, weight: .medium)).foregroundStyle(colour)
-            .padding(.horizontal, 12).padding(.vertical, 5).frame(maxWidth: wide ? .infinity : nil).frame(minHeight: wide ? 32 : 26)
-            .background(configuration.isPressed ? colour.opacity(0.14) : .clear, in: .rect(cornerRadius: 4))
-            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(colour))
-            .contentShape(.rect(cornerRadius: 4)).contentShape(.focusEffect, .rect(cornerRadius: 4)).opacity(isEnabled ? 1 : 0.45)
-    }
-}
-
-struct Filled: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.system(size: 13, weight: .medium)).foregroundStyle(.white)
-            .padding(.horizontal, 14).padding(.vertical, 5).frame(minHeight: 26)
-            .background(Look.filled.opacity(configuration.isPressed ? 0.8 : 1), in: .rect(cornerRadius: 4))
-            .contentShape(.rect(cornerRadius: 4)).contentShape(.focusEffect, .rect(cornerRadius: 4)).opacity(isEnabled ? 1 : 0.45)
-    }
-}
-
-/// A line icon in a rounded square, with a ring that says how it is
-struct Face: View {
-    let symbol: String
-    var ring = Look.ring
-    var size: CGFloat = 46
-    var body: some View {
-        Image(systemName: symbol).font(.system(size: size * 0.42, weight: .light)).foregroundStyle(Look.text)
-            .frame(width: size, height: size)
-            .overlay(RoundedRectangle(cornerRadius: size * 0.2).strokeBorder(ring, lineWidth: size > 36 ? 2 : 1.5))
-            .accessibilityHidden(true)
-    }
-}
-
-/// A thing you can open: its face, its name and one quiet line
-struct TileButton: View {
-    let name: String, detail: String, symbol: String
-    var ring = Look.ring
-    var detailColour = Look.quiet
-    let action: () -> Void
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: 3) {
-                Face(symbol: symbol, ring: ring).padding(.bottom, 4)
-                Text(name).lineLimit(1)
-                Text(detail).font(.small).foregroundStyle(detailColour).lineLimit(1)
-            }.frame(maxWidth: .infinity).padding(.vertical, 6).contentShape(.rect)
-        }
-        .buttonStyle(TilePress()).accessibilityElement(children: .combine)
-    }
-}
-
-struct TilePress: ButtonStyle {
     @Local private var isOver = false
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.background(isOver || configuration.isPressed ? Look.bar : .clear, in: .rect(cornerRadius: 4))
-            .contentShape(.focusEffect, .rect(cornerRadius: 4)).onHover { isOver = $0 }
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Design.corner), fill = isOver || isPressed ? over : ground
+        label.font(.body13).lineLimit(1).foregroundStyle(.tone(words)).padding(.horizontal, isWide ? Design.gap2 : Design.gap3).frame(maxWidth: isWide ? .infinity : nil).frame(height: Design.control)
+            .background(fill.map { Color($0) } ?? .clear, in: shape)
+            .overlay { if let line { shape.strokeBorder(Color(line)) } }
+            .contentShape(shape).contentShape(.focusEffect, shape).opacity(isEnabled ? 1 : 0.45).onHover { isOver = $0 }
     }
 }
 
-/// A heading with something on the right, over a panel's contents
-struct PanelHeading<Trailing: View>: View {
-    let title: String
-    @ViewBuilder var trailing: Trailing
-    init(_ title: String, @ViewBuilder trailing: () -> Trailing = { EmptyView() }) { self.title = title; self.trailing = trailing() }
-    var body: some View {
-        HStack { Text(title).font(.heading).accessibilityAddTraits(.isHeader); Spacer(minLength: 8); trailing }
+/// Everything ordinary, or red for one that takes something away
+struct Plain: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        let isBad = configuration.role == .destructive
+        ButtonFace(label: configuration.label, words: isBad ? Design.badText : Design.text2, line: isBad ? Design.badText : Design.line2, over: isBad ? Design.badTint : Design.soft, isPressed: configuration.isPressed)
     }
+}
+/// A good thing to do, the width of its column
+struct Outlined: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { ButtonFace(label: configuration.label, words: Design.blueText, line: Design.blueText, over: Design.blueTint, isWide: true, isPressed: configuration.isPressed) }
+}
+/// The one thing a window is for
+struct Main: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { ButtonFace(label: configuration.label, words: Design.onSolid, ground: Design.blue, over: Design.bluePress, isPressed: configuration.isPressed) }
 }
 
 struct LinkButton: View {
     let title: String, action: () -> Void
+    @Local private var isOver = false
     init(_ title: String, action: @escaping () -> Void) { self.title = title; self.action = action }
-    var body: some View { Button(action: action) { Text("\(title) ›").foregroundStyle(Look.accent) }.buttonStyle(.plain) }
+    var body: some View { Button(action: action) { Text(title).underline(isOver).foregroundStyle(.tone(Design.blueText)).contentShape(.rect) }.buttonStyle(.plain).onHover { isOver = $0 } }
+}
+
+/// How something is. The ring says it by sight, and there are always words beside it.
+enum Ring {
+    case good, warn, bad, off
+    var tone: Design.Tone { switch self { case .good: Design.goodStrip; case .warn: Design.warnFill; case .bad: Design.badFill; case .off: Design.line2 } }
+}
+
+/// A line picture in a square
+struct Face: View {
+    let symbol: String
+    var ring = Ring.off
+    var body: some View {
+        Image(systemName: symbol).font(.system(size: 17, weight: .light)).foregroundStyle(.tone(Design.text3)).frame(width: 40, height: 40)
+            .overlay(RoundedRectangle(cornerRadius: Design.cornerLarge).strokeBorder(Color(ring.tone), lineWidth: ring == .off ? 1 : 2)).accessibilityHidden(true)
+    }
+}
+
+/// For the handful of things people look for by sight
+struct TileButton: View {
+    let name: String, detail: String, symbol: String
+    var ring = Ring.off
+    var width: CGFloat = 84
+    let action: () -> Void
+    @Local private var isOver = false
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                Face(symbol: symbol, ring: ring)
+                VStack(spacing: 0) {
+                    Text(name).foregroundStyle(.tone(Design.text2)).lineLimit(2)
+                    Text(detail).foregroundStyle(.tone(Design.text3)).lineLimit(2)
+                }.font(.label).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            }.frame(width: width, alignment: .top).padding(.vertical, Design.gap1).background(isOver ? Color(Design.faint) : .clear, in: .rect(cornerRadius: Design.corner)).contentShape(.rect)
+        }.buttonStyle(.plain).onHover { isOver = $0 }.help("\(name): \(detail)").accessibilityElement(children: .combine)
+    }
+}
+
+struct CardHeading<Trailing: View>: View {
+    let title: String
+    @ViewBuilder var trailing: Trailing
+    init(_ title: String, @ViewBuilder trailing: () -> Trailing = { EmptyView() }) { self.title = title; self.trailing = trailing() }
+    var body: some View {
+        HStack(spacing: Design.gap2) { Text(title).font(.heading).foregroundStyle(.tone(Design.text1)).accessibilityAddTraits(.isHeader); Spacer(minLength: 0); trailing }.frame(minHeight: 20)
+    }
+}
+
+/// One sentence worth noticing. Only the picture is coloured.
+struct Note: View {
+    let text: String
+    var isBad = false
+    var body: some View {
+        HStack(alignment: .top, spacing: Design.gap2) {
+            Image(systemName: "exclamationmark.triangle").foregroundStyle(.tone(isBad ? Design.badFill : Design.warnFill)).frame(width: 20, height: 20).accessibilityHidden(true)
+            Text(text).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+        }.padding(Design.gap2).frame(maxWidth: .infinity, alignment: .leading).background(Color(Design.soft), in: .rect(cornerRadius: Design.corner))
+    }
+}
+
+/// Nothing here yet: what is missing, and what to do about it
+struct Missing<Action: View>: View {
+    let title: String, text: String
+    @ViewBuilder var action: Action
+    init(_ title: String, _ text: String, @ViewBuilder action: () -> Action = { EmptyView() }) { self.title = title; self.text = text; self.action = action() }
+    var body: some View {
+        VStack(alignment: .leading, spacing: Design.gap2) {
+            VStack(alignment: .leading, spacing: 0) { Text(title).font(.heading).foregroundStyle(.tone(Design.text1)); Text(text).fixedSize(horizontal: false, vertical: true) }
+            action
+        }.frame(maxWidth: 420, alignment: .leading)
+    }
 }

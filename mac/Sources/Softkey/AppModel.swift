@@ -16,7 +16,7 @@ struct PageID: Hashable, Codable, RawRepresentable {
 enum Slot: Hashable {
     case soft(Int), number(Int)
     static let all: [Slot] = (0..<3).map { .soft($0) } + (1...9).map { .number($0) }
-    var name: String { switch self { case .soft(let i): "Soft Key \(i + 1)"; case .number(let n): "Number \(n)" } }
+    var name: String { switch self { case .soft(let i): "Soft key \(i + 1)"; case .number(let n): "More, then \(n)" } }
     var saved: String { switch self { case .soft(let i): "soft\(i + 1)"; case .number(let n): "\(n)" } }
 }
 
@@ -328,7 +328,7 @@ final class AppModel {
         if isOn(plugin) { plugin.start(settings: settings(for: plugin)) }
     }
 
-    enum Group: String, CaseIterable { case basic = "Basics", optional = "Optional", added = "Added by You" }
+    enum Group: String, CaseIterable { case basic = "Basics", optional = "Optional", added = "Added by you" }
     func group(of plugin: Plugin) -> Group {
         plugin.isBuiltIn ? .basic : plugin.folder.path.hasPrefix(Self.pluginFolder.path) ? .added : .optional
     }
@@ -591,7 +591,7 @@ enum Secrets {
 }
 
 enum TestPattern: String, CaseIterable, Identifiable {
-    case black = "All Dark", clear = "All Clear", checks = "Checks", edges = "Edges", text = "Text Sizes"
+    case black = "All dark", clear = "All clear", checks = "Checks", edges = "Edges", text = "Text sizes"
     var id: Self { self }
     var bitmap: Bitmap {
         var b = Bitmap()

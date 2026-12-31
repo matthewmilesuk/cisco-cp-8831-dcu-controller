@@ -7,7 +7,7 @@ import SwiftUI
 
     var body: some Scene {
         Window("Softkey", id: "main") {
-            MainView().environment(model).frame(minWidth: 1020, minHeight: 660)
+            MainView().environment(model)
         }
         .defaultSize(width: 1300, height: 800)
         .commands {
@@ -60,12 +60,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 enum Area: String, CaseIterable, Identifiable {
     case overview = "Overview", pages = "Pages", plugins = "Plugins", hardware = "Hardware", make = "Make a Plugin"
     var id: Self { self }
+    /// The values above are saved, so they stay as they were
+    var title: String { switch self { case .pages: "Keys"; case .make: "Make a plugin"; default: rawValue } }
     var symbol: String {
-        switch self { case .overview: "house"; case .pages: "rectangle.stack"; case .plugins: "puzzlepiece.extension"; case .hardware: "cable.connector"; case .make: "hammer" }
+        switch self { case .overview: "house"; case .pages: "circle.grid.3x3"; case .plugins: "puzzlepiece.extension"; case .hardware: "cable.connector"; case .make: "hammer" }
     }
 }
 
 struct MainView: View {
+    /// The smallest room beside the sidebar. Set on what is in the window, never on the window as a whole: that and a side panel together stop the app when it is made narrower.
+    static let least = CGSize(width: 648, height: 600)
     @Environment(AppModel.self) private var model
     @SceneStorage("area") private var area = Area.overview
     @Environment(\.openSettings) private var openSettings
@@ -75,18 +79,18 @@ struct MainView: View {
         NavigationSplitView {
             List(selection: Binding<Area?> { area } set: { area = $0 ?? area }) {
                 ForEach(Area.allCases) { area in
-                    Label(area.rawValue, systemImage: area.symbol).tag(area)
+                    Label(area.title, systemImage: area.symbol).tag(area)
                         .badge(area == .plugins ? model.plugins.filter { if case .stopped = $0.status { true } else { false } }.count : 0)
                 }
             }
             .navigationSplitViewColumnWidth(min: 170, ideal: 186, max: 240)
         } detail: {
             switch area {
-            case .overview: OverviewView { area = $0 }
-            case .pages: PagesView()
+            case .overview: OverviewView { area = $0 }.frame(minWidth: Self.least.width, minHeight: Self.least.height)
+            case .pages: KeysView()
             case .plugins: PluginsView()
-            case .hardware: HardwareView()
-            case .make: MakeView()
+            case .hardware: HardwareView().frame(minWidth: Self.least.width, minHeight: Self.least.height)
+            case .make: MakeView().frame(minWidth: Self.least.width, minHeight: Self.least.height)
             }
         }
         .onChange(of: model.updating.wantsWindow, initial: true) {
@@ -106,41 +110,36 @@ struct MenuPanel: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        VStack(spacing: 14) {
-            Screen(bitmap: model.pad.look.screen, lit: model.pad.look.backlight, width: 300)
-                .clipShape(.rect(cornerRadius: 4))
-            ForEach(model.plugins.filter { $0.alert != nil }) { plugin in
-                Label(plugin.alert ?? "", systemImage: "exclamationmark.circle").foregroundStyle(Look.amberText).frame(maxWidth: .infinity, alignment: .leading)
-            }
-            HStack(spacing: 10) {
-                Image(systemName: "speaker.fill").foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: Design.gap3) {
+            Screen(bitmap: model.pad.look.screen, lit: model.pad.look.backlight, width: 308).clipShape(.rect(cornerRadius: 2))
+            ForEach(model.plugins.filter { $0.alert != nil }) { Note(text: $0.alert ?? "") }
+            HStack(spacing: Design.gap2) {
+                Image(systemName: "speaker").foregroundStyle(.tone(Design.text3)).accessibilityHidden(true)
                 Slider(value: Binding { model.sound.volume ?? 0 } set: { model.sound.setVolume($0) }).disabled(model.sound.volume == nil).accessibilityLabel("Volume")
-                Image(systemName: "speaker.wave.3.fill").foregroundStyle(.secondary)
+                Text(model.sound.volume.map(Say.percent) ?? "-").foregroundStyle(.tone(Design.text3)).frame(width: 40, alignment: .trailing)
             }
-            HStack(spacing: 6) {
-                    round(model.sound.isMicMuted ? "mic.slash" : "mic", model.sound.isMicMuted ? "Mic Off" : "Mic On", ring: model.sound.isMicMuted ? Look.bad : nil) { model.toggleMic() }
-                    round(model.pad.look.backlight ? "sun.max.fill" : "sun.max", "Backlight") { model.setBacklight(!model.pad.look.backlight) }
-                    round("house", "Home") { model.go(.home) }
-                    round("macwindow", "Open") {
-                        openWindow(id: "main")
-                        NSApp.activate()
-                    }
+            HStack(alignment: .top, spacing: 0) {
+                TileButton(name: "Microphone", detail: !model.sound.hasMic ? "None" : model.sound.isMicMuted ? "Muted" : "On", symbol: model.sound.isMicMuted ? "mic.slash" : "mic", width: 74) { model.toggleMic() }
+                Spacer(minLength: 0)
+                TileButton(name: "Backlight", detail: model.pad.look.backlight ? "On" : "Off", symbol: "sun.max", width: 74) { model.setBacklight(!model.pad.look.backlight) }
+                Spacer(minLength: 0)
+                TileButton(name: "Go home", detail: "Dial pad", symbol: "house", width: 74) { model.go(.home) }
+                Spacer(minLength: 0)
+                TileButton(name: "Open", detail: "Softkey", symbol: "macwindow", width: 74) {
+                    openWindow(id: "main")
+                    NSApp.activate()
+                }
             }
-            if case .ready(let update) = model.updating.state { UpdateButton(title: "Softkey \(update.version) Is Ready…") }
+            if case .ready(let update) = model.updating.state { UpdateButton(title: "Softkey \(update.version) is ready").buttonStyle(Outlined()) }
+            Hairline()
             HStack {
-                Text("Dial pad").foregroundStyle(Look.quiet)
+                Text("Dial pad")
                 UnitLabel().labelStyle(.titleOnly)
                 Spacer()
-                Button("Quit") { NSApp.terminate(nil) }.buttonStyle(Outlined())
+                Button("Quit Softkey") { NSApp.terminate(nil) }.buttonStyle(Plain())
             }
         }
-        .padding(16).frame(width: 332).softkeyLook().background(Look.page)
-    }
-
-    private func round(_ symbol: String, _ name: String, ring: Color? = nil, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 5) { Face(symbol: symbol, ring: ring ?? Look.ring, size: 38); Text(name).font(.small).foregroundStyle(Look.quiet) }.frame(maxWidth: .infinity).contentShape(.rect)
-        }.buttonStyle(.plain).accessibilityLabel(name)
+        .padding(Design.gap3).frame(width: 332).softkeyLook().background(Color(Design.bg))
     }
 }
 
@@ -149,10 +148,10 @@ struct UnitLabel: View {
     @Environment(AppModel.self) private var model
     var body: some View {
         switch model.unit {
-        case .real: Label("Connected", systemImage: "checkmark.circle").foregroundStyle(Look.goodText)
-        case .pretend: Label("Pretend", systemImage: "wand.and.sparkles").foregroundStyle(Look.quiet)
-        case .missing: Label("Not plugged in", systemImage: "cable.connector.slash").foregroundStyle(Look.quiet)
-        case .refused: Label("Can’t be used", systemImage: "exclamationmark.triangle").foregroundStyle(Look.amberText)
+        case .real: Label("Plugged in", systemImage: "checkmark.circle").foregroundStyle(.tone(Design.goodText))
+        case .pretend: Label("Pretend", systemImage: "wand.and.sparkles").foregroundStyle(.tone(Design.text3))
+        case .missing: Label("Not plugged in", systemImage: "cable.connector.slash").foregroundStyle(.tone(Design.text3))
+        case .refused: Label("Can’t be used", systemImage: "exclamationmark.triangle").foregroundStyle(.tone(Design.warnText))
         }
     }
 }

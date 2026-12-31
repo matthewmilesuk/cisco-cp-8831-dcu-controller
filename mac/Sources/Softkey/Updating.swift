@@ -101,17 +101,21 @@ final class Updating {
     #endif
 }
 
+extension AppModel {
+    func showUpdates(with openWindow: OpenWindowAction) {
+        openWindow(id: UpdateView.window)
+        NSApp.activate()
+        if case .ready = updating.state { return }
+        checkForUpdates()
+    }
+}
+
 struct UpdateButton: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
     var title = "Check for Updates…"
     var body: some View {
-        Button(title) {
-            openWindow(id: UpdateView.window)
-            NSApp.activate()
-            if case .ready = model.updating.state { return }
-            model.checkForUpdates()
-        }
+        Button(title) { model.showUpdates(with: openWindow) }
     }
 }
 
@@ -122,25 +126,25 @@ struct UpdateView: View {
     private var updating: Updating { model.updating }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 18) {
+        HStack(alignment: .top, spacing: Design.gap4) {
             Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 64, height: 64).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 8) {
-                Text(headline).font(.heading)
-                if let detail { Text(detail).foregroundStyle(Look.quiet).textSelection(.enabled) }
+                Text(headline).font(.title).foregroundStyle(.tone(Design.text1))
+                if let detail { Text(detail).textSelection(.enabled) }
                 if isBusy { ProgressView().progressViewStyle(.linear).padding(.top, 4) }
                 Spacer(minLength: 8)
                 HStack {
                     Spacer()
                     if case .ready(let update) = updating.state {
-                        Button("Not Now", role: .cancel) { dismiss() }.buttonStyle(Outlined()).keyboardShortcut(.cancelAction)
-                        Button("Install and Reopen") { updating.install(update) }.buttonStyle(Filled()).keyboardShortcut(.defaultAction)
+                        Button("Not now", role: .cancel) { dismiss() }.buttonStyle(Plain()).keyboardShortcut(.cancelAction)
+                        Button("Install and reopen") { updating.install(update) }.buttonStyle(Main()).keyboardShortcut(.defaultAction)
                     } else if !isBusy {
-                        Button("OK") { dismiss() }.buttonStyle(Filled()).keyboardShortcut(.defaultAction)
+                        Button("Close") { dismiss() }.buttonStyle(Plain()).keyboardShortcut(.defaultAction)
                     }
                 }
             }.fixedSize(horizontal: false, vertical: true)
         }
-        .padding(20).frame(width: 440).softkeyLook().background(Look.page)
+        .padding(20).frame(width: 440).softkeyLook().background(Color(Design.bg))
     }
 
     private var isBusy: Bool { switch updating.state { case .looking, .fetching: true; default: false } }

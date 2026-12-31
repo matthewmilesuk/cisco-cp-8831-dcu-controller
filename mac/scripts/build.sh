@@ -4,7 +4,7 @@
 #   scripts/build.sh debug    a debug app only
 set -e
 cd "${0:h}/.."
-version=0.7.0
+version=0.8.0
 kind=release; [[ $1 == debug ]] && kind=debug
 
 swift build -c $kind --arch arm64 --product Softkey

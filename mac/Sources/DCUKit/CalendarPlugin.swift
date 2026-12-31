@@ -35,9 +35,9 @@ public final class CalendarPlugin: InsidePlugin {
         pages: [.init(id: "next", name: "Calendar", refresh: 5)],
         settings: [
             .init(key: skip, label: "Calendars", kind: .lines),
-            .init(key: "hide", label: "Hide Titles", kind: .toggle, initial: "false"),
-            .init(key: "allDay", label: "Include All-Day Events", kind: .toggle, initial: "true"),
-            .init(key: "warn", label: "Tell Me Before", kind: .choice, initial: "5 minutes", options: ["None", "2 minutes", "5 minutes", "10 minutes", "15 minutes"]),
+            .init(key: "hide", label: "Hide titles", kind: .toggle, initial: "false"),
+            .init(key: "allDay", label: "Include all-day events", kind: .toggle, initial: "true"),
+            .init(key: "warn", label: "Tell me before", kind: .choice, initial: "5 minutes", options: ["None", "2 minutes", "5 minutes", "10 minutes", "15 minutes"]),
         ],
         uses: ["Your calendars, only to read them. Nothing leaves this Mac."])
 

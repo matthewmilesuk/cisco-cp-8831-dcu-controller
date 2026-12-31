@@ -60,7 +60,7 @@ func pattern() throws -> Bitmap {
         #expect(image.width == 396 * scale && image.height == 162 * scale && data.count == image.width * image.height * 4)
         for (x, y) in [(0, 0), (395, 0), (0, 161), (395, 161), (17, 80), (200, 33), (201, 33)] {
             let at = ((y * scale + scale - 1) * image.width + x * scale + scale - 1) * 4, dark = bitmap[x, y]
-            #expect(Array(data[at..<at + 4]) == (lit ? (dark ? [8, 22, 74, 255] : [92, 168, 255, 255]) : (dark ? [52, 64, 46, 255] : [142, 158, 120, 255])), "\(x), \(y)")
+            #expect(Array(data[at..<at + 4]) == (lit ? (dark ? [7, 21, 61, 255] : [92, 168, 255, 255]) : (dark ? [52, 64, 46, 255] : [142, 158, 120, 255])), "\(x), \(y)")
         }
     }
 }
