@@ -1,7 +1,9 @@
 """Runs plugins: ordinary programs that swap lines of JSON. See plugins/README.md."""
 import json
+import logging
 import os
 import re
+import shutil
 import signal
 import subprocess
 import threading
@@ -9,10 +11,21 @@ from pathlib import Path
 
 PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 LONGEST_LINE = 1_000_000
+EVERYWHERE = ('volumeUp', 'volumeDown', 'mute')     # the only keys a plugin can have from any page
 
 
 class BadPlugin(Exception):
     """Its plugin.json is missing something"""
+
+
+def javascript(folder):
+    """
+    The command for a plugin with a "script". The options trust the certificates this
+    machine trusts, stop text being run as code, and keep Node small.
+    """
+    node = shutil.which('node', path=PATH) or shutil.which('node') or 'node'
+    return [node, '--no-warnings', '--use-openssl-ca', '--disallow-code-generation-from-strings',
+            '--max-old-space-size=32', '--max-semi-space-size=1', str(Path(__file__).resolve().parent / 'javascript.js'), str(folder.resolve())]
 
 
 class Plugin:
@@ -35,7 +48,9 @@ class Plugin:
             self.id, self.name = manifest['id'], str(manifest['name'])
             self.page_info = {page['id']: page for page in manifest['pages']}
             self.settings = {setting['key']: setting for setting in manifest.get('settings', [])}
-            self._command = [str(part) for part in manifest['run']]
+            self.is_script = 'script' in manifest
+            self._command = javascript(self.folder) if self.is_script else [str(part) for part in manifest['run']]
+            self.everywhere = [key for key in manifest.get('everywhere', []) if key in EVERYWHERE]
         except (OSError, ValueError, KeyError, TypeError) as e:
             raise BadPlugin(f'{self.folder}: plugin.json is missing or not right ({e!r})') from e
         if not isinstance(self.id, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', self.id):
@@ -54,13 +69,14 @@ class Plugin:
         own = self.folder / self._command[0]
         command = [str(own), *self._command[1:]] if os.access(own, os.X_OK) and own.is_file() else self._command
         environment = {'PATH': PATH, 'HOME': os.environ.get('HOME', '/'), 'LANG': os.environ.get('LANG', 'C.UTF-8')}
+        environment |= {name: os.environ[name] for name in ('STATE_DIRECTORY', 'XDG_STATE_HOME') if name in os.environ}
         try:
             self._process = subprocess.Popen(
                 command, cwd=self.folder, env=environment, start_new_session=True,
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         except OSError as e:
-            self.problem = f'Could not start: {e.strerror}'
-            return
+            self.problem = 'Needs nodejs, which is not installed' if self.is_script else f'Could not start: {e.strerror}'
+            return logging.getLogger('softkey').warning('%s: %s', self.name, self.problem)
         os.set_blocking(self._process.stdin.fileno(), False)    # a stuck plugin must not stop the others
         threading.Thread(target=self._read, args=(self._process, self.run_number), daemon=True).start()
         chosen = {key: settings.get(key, setting.get('initial') or '') for key, setting in self.settings.items()}

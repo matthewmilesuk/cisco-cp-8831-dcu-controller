@@ -1,0 +1,9 @@
+#!/bin/sh
+set -e
+# A new install, not an update. install.sh may have been used before, so clear its copy.
+# The empty file tells postinst to turn the service on. An update leaves that as you had it.
+if [ "$1" = install ]; then
+    rm -rf /opt/softkey
+    mkdir -p /opt/softkey
+    touch /opt/softkey/.new
+fi

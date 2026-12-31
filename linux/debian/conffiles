@@ -1,0 +1,2 @@
+/etc/softkey/config.toml
+/etc/udev/rules.d/60-softkey.rules
