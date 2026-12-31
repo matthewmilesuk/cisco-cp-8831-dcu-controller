@@ -48,14 +48,19 @@ import SwiftUI
             // A made-up track, as opening Music here would be rude
             let sample = AppModel.pluginFolder.appending(path: "sample")
             try? FileManager.default.createDirectory(at: sample, withIntermediateDirectories: true)
-            try? #"{"id":"sample","name":"Sample","summary":"","version":"1","run":["sh","plugin.sh"],"pages":[{"id":"p","name":"Now Playing"}]}"#.write(to: sample.appending(path: "plugin.json"), atomically: true, encoding: .utf8)
-            try? #"echo '{"type":"page","page":"p","content":{"title":"Now Playing","detail":"Music","big":"Copper Kettle","lines":["The Pretend Trio","1:23 of 4:05"],"keys":["Previous","Pause","Next"]}}'; cat >/dev/null"#.write(to: sample.appending(path: "plugin.sh"), atomically: true, encoding: .utf8)
+            try? #"{"id":"sample","name":"Sample","summary":"","version":"1","script":"plugin.js","hosts":["127.0.0.1"],"everywhere":["mute"],"pages":[{"id":"p","name":"Now Playing"}]}"#.write(to: sample.appending(path: "plugin.json"), atomically: true, encoding: .utf8)
+            try? #"on('refresh', page => show(page, {title: 'Now Playing', detail: 'Music', big: 'Copper Kettle', lines: ['The Pretend Trio', '1:23 of 4:05'], keys: ['Previous', 'Pause', 'Next']})); on('key', (key, page) => { if (page === null) alert(key) })"#.write(to: sample.appending(path: "plugin.js"), atomically: true, encoding: .utf8)
             model.loadPlugins()
             if let plugin = model.plugins.first(where: { $0.id == "sample" }) {
                 model.setOn(plugin, true)
                 model.go(.page(PageID("sample", "p")))
                 try? await Task.sleep(for: .seconds(1.5))
                 capture(window, to: folder.appending(path: "music\(ending).png"))
+                let wasMuted = model.sound.isMicMuted
+                model.pad.press(.mute); try? await Task.sleep(for: .milliseconds(400))
+                print(plugin.alert == "mute" && model.sound.isMicMuted == wasMuted ? "ok  " : "FAIL", "a script can have the mute key from any page")
+                model.setMayUseKeys(plugin, false)
+                print(model.mayUseKeys(plugin) ? "FAIL" : "ok  ", "and can be refused it")
             }
             NotificationCenter.default.post(name: settings, object: nil)
             try? await Task.sleep(for: .seconds(2))

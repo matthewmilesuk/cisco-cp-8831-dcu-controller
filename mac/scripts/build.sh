@@ -8,9 +8,12 @@ version=0.3.0
 kind=release; [[ $1 == debug ]] && kind=debug
 
 swift build -c $kind --arch arm64 --product Softkey
+swift build -c $kind --arch arm64 --product softkey-script
 out=build; app=$out/Softkey.app
-mkdir -p $app/Contents/MacOS $app/Contents/Resources
-cp $(swift build -c $kind --arch arm64 --show-bin-path)/Softkey $app/Contents/MacOS/Softkey
+mkdir -p $app/Contents/MacOS $app/Contents/Helpers $app/Contents/Resources
+built=$(swift build -c $kind --arch arm64 --show-bin-path)
+cp $built/Softkey $app/Contents/MacOS/Softkey
+cp $built/softkey-script $app/Contents/Helpers/softkey-script     # runs JavaScript plugins
 ditto ../plugins/basics $app/Contents/Resources/Plugins
 ditto ../plugins/optional $app/Contents/Resources/Extras
 
@@ -44,6 +47,7 @@ cat > $app/Contents/Info.plist <<PLIST
 </dict></plist>
 PLIST
 # Signed for this Mac only. Sharing it without a warning would need an Apple developer account.
+codesign --force --sign - $app/Contents/Helpers/softkey-script
 codesign --force --sign - $app
 echo "Built $app"
 

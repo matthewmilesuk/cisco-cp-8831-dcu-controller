@@ -84,11 +84,7 @@ struct PluginsView: View {
                 }.scrollIndicators(.never)
             }
             PluginSettings(plugin: plugin, title: "Settings")
-            Section {
-                ForEach(plugin.manifest.uses ?? ["It has not said"], id: \.self) { Text($0) }
-            } header: { Text("What It Says It Uses") } footer: {
-                Text("A plugin is a program with the same access to your Mac as any other app. This list is its own word, so only turn on plugins you trust.")
-            }
+            PluginAccess(manifest: plugin.manifest)
             if !plugin.log.isEmpty {
                 Section("Messages") { Text(plugin.log.suffix(12).joined(separator: "\n")).font(.system(.callout, design: .monospaced)).textSelection(.enabled) }
             }
@@ -108,31 +104,48 @@ struct PluginsView: View {
     }
 }
 
+/// What a plugin can get at. Shown before one is added from a link, and afterwards.
+struct PluginAccess: View {
+    let manifest: Manifest
+    var body: some View {
+        Section {
+            ForEach(manifest.uses ?? ["It has not said"], id: \.self) { Text($0) }
+        } header: { Text("What It Says It Uses") } footer: {
+            if manifest.script == nil { Text("This plugin is a program with the same access to your Mac as any other app. This list is its own word, so only turn on plugins you trust.") }
+        }
+        if let places = manifest.places {
+            Section {
+                ForEach(places.isEmpty ? ["Nowhere"] : places, id: \.self) { Text($0) }
+            } header: { Text("Where It Can Connect") } footer: {
+                Text("Softkey holds this plugin to these places. It can’t see your files or other apps, only its own settings.")
+            }
+        }
+    }
+}
+
 struct MakeView: View {
     @Environment(AppModel.self) private var model
     @Local private var made: String?
     private let sample = """
-    #!/bin/sh
-    while read -r message; do
-      case $message in
-        *'"type":"refresh"'*)
-          echo '{"type":"page","page":"hello","content":{
-            "big":"Hello","lines":["From my first plugin"],
-            "keys":["Wave"]}}' | tr -d '\\n'; echo ;;
-        *'"key":"soft2"'*)
-          echo '{"type":"page","page":"hello","content":{
-            "big":"Hello back"}}' | tr -d '\\n'; echo ;;
-      esac
-    done
+    on('refresh', page => show(page, {
+      big: 'Hello',
+      lines: ['From my first plugin'],
+      keys: ['Wave']
+    }))
+
+    on('key', (key, page) => {
+      if (key === 'soft2') show(page, { big: 'Hello back' })
+    })
     """
 
     var body: some View {
         ScrollView {
             HStack(alignment: .top, spacing: 36) {
                 VStack(alignment: .leading, spacing: 22) {
-                    Text("A plugin is a folder with two files: one that says what it is, and a program in any language.").font(.title3)
-                    step("message", "The app and the plugin swap lines of text", "It is told when to refresh and which keys were pressed. It replies with what to show.")
+                    Text("A plugin is a folder with two files: one that says what it is, and a short script.").font(.title3)
+                    step("curlybraces", "Write it in JavaScript", "It’s told when to refresh and which keys were pressed, and says what to show. There’s nothing to install. A program in any other language works too.")
                     step("rectangle.3.group", "Say what to show, not how", "Give a title, a big number, bars or tiles. The app lays them out to suit the screen.")
+                    step("network", "List where it connects", "A script can only reach the hosts you list, so people can see what they’re agreeing to.")
                     step("lock", "Leave private things out", "Ask for addresses and keys as settings. The app keeps them, so your plugin is safe to share.")
                     HStack {
                         Button("New Plugin") { create() }.buttonStyle(.glassProminent)
@@ -175,7 +188,7 @@ struct MakeView: View {
           "summary": "Says hello",
           "version": "0.1",
           "symbol": "hand.wave",
-          "run": ["sh", "plugin.sh"],
+          "script": "plugin.js",
           "pages": [{ "id": "hello", "name": "Hello" }],
           "uses": ["Nothing"]
         }
@@ -184,7 +197,7 @@ struct MakeView: View {
         do {
             try files.createDirectory(at: folder, withIntermediateDirectories: true)
             try manifest.write(to: folder.appending(path: "plugin.json"), atomically: true, encoding: .utf8)
-            try (sample + "\n").write(to: folder.appending(path: "plugin.sh"), atomically: true, encoding: .utf8)
+            try (sample + "\n").write(to: folder.appending(path: "plugin.js"), atomically: true, encoding: .utf8)
             model.loadPlugins()
             if let new = model.plugins.first(where: { $0.id == id }) { model.setOn(new, true) }
             made = "My Plugin \(number) is running. Change its files, then choose Reload Plugins."

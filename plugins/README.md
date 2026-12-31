@@ -1,5 +1,10 @@
 # Writing a plugin
-The same plugins run on [Mac](../mac/README.md) and [Linux](../linux/README.md). A plugin is a folder with a `plugin.json` and a program in any language. The app runs the program and they swap lines of JSON: it reads from standard input and writes to standard output. In the app, **Make a Plugin > New Plugin** gives you a working one to change. [`basics/this-computer`](basics/this-computer) is a short, complete example. [`optional/servers`](optional/servers) shows how to keep watch in the background.
+The same plugins run on [Mac](../mac/README.md) and [Linux](../linux/README.md). A plugin is a folder with a `plugin.json` and either a script or a program:
+
+- **[JavaScript](#javascript)** is the easy way. There is nothing to install, and it can only connect to the places it lists. The Mac app runs these now. Linux and the ESP32 version are to follow, with the same folder working on all of them.
+- **A program in any language** can do anything an app can. The app runs it and they swap lines of JSON: it reads from standard input and writes to standard output. These work on Mac and Linux.
+
+In the app, **Make a Plugin > New Plugin** gives you a working one to change. [`basics/this-computer`](basics/this-computer) is a short, complete example. [`optional/servers`](optional/servers) shows how to keep watch in the background.
 
 ## plugin.json
 ```json
@@ -24,10 +29,53 @@ The same plugins run on [Mac](../mac/README.md) and [Linux](../linux/README.md).
 ```
 - `symbol` is a name from Apple's SF Symbols. `author`, `symbol`, `refresh`, `settings` and `uses` can be left out.
 - `refresh` is how many seconds between updates while the page is on screen.
-- `run` starts in the plugin's own folder.
+- `run` starts in the plugin's own folder. A JavaScript plugin has `script` instead.
 - Settings always arrive as text, so a toggle is `"true"` or `"false"`. Changing one restarts the plugin.
 
 **Never put an address, name or key of your own in the plugin.** Ask for it as a setting, so the folder is safe to share. Secrets are kept in the keychain.
+
+## JavaScript
+Put `"script": "plugin.js"` in `plugin.json` instead of `run`, and list where it connects:
+
+```json
+"script": "plugin.js",
+"hosts": ["api.example.com", "setting:address"],
+"everywhere": ["mute"]
+```
+- `hosts` are the only places the script can reach. `setting:address` means whatever host is in the setting called `address`. A web page that sends it anywhere else is not followed. Leave `hosts` out if it doesn't connect to anything.
+- `everywhere` is for keys it wants from any page. It can only be `volumeUp`, `volumeDown` and `mute`. The person can say no in its settings. If they don't, the key goes to the plugin instead of changing the computer's own volume or microphone.
+
+```js
+on('refresh', async page => {
+  const reply = await http(`http://${settings.address}/status`, { headers: { 'X-Key': settings.token } })
+  show(page, { title: 'Server', big: reply.json().state, keys: ['Again'] })
+})
+on('key', (key, page) => { if (key === 'soft2') show(page, { big: 'Pressed' }) })
+```
+
+The script runs once at the start, then waits. It has ordinary JavaScript and these:
+
+| | |
+| :--- | :--- |
+| `settings` | The settings, all text |
+| `show(page, content)` | Show a page. See [Page content](#page-content). |
+| `alert(text, { sound: true })` | Something they should know now. `alert('')` when it's over. |
+| `home()`, `log(text)` | Go to the home page, or write to Messages in the app |
+| `on('refresh', (page, { hours }) => …)` | It wants that page now. `hours` is `'24'` or `'12'`. |
+| `on('key', (key, page) => …)` | A key was pressed. `page` is `null` for one from `everywhere`. |
+| `on('stop', () => …)` | Time to finish. You have a second. |
+| `await http(url, { method, headers, body, timeout })` | Gives `{ status, headers, text, json() }`. Header names are in small letters. It fails if there is no reply. `timeout` is in seconds, usually 10 and at most 60. |
+| `await connect(host, port, seconds)` | `true` if something answers there |
+| `await ping(host, seconds)` | `true` if it answers a ping |
+| `every(seconds, fn)`, `after(seconds, fn)` | Do something again and again, or once. Both give an id for `cancel(id)`. |
+| `time('Europe/London')` | `{ hour, minute, second, day, date, month, year, weekday }`, or `null` if there's no such place. Leave the place out for local time. `day` is `'Thursday'`, `date` is 1 to 31 and `weekday` is 0 for Sunday to 6. |
+| `store.get(key)`, `store.set(key, text)` | Small values kept after a restart: up to 32, of 4 KB each. `null` if there isn't one. They aren't encrypted, so keep passwords in a `secret` setting. |
+
+`await` only works inside an `async` function.
+
+**Limits:** 64 KB of script, 2 seconds without a break, 1 MB of memory, 256 KB for each reply and 4 requests at once. A reply that is too big fails, and extra requests wait their turn. Going over the others stops the plugin, and nothing else. A Mac allows about 64 MB of memory, because its engine is bigger, but keep under 1 MB if you want it to work on small boards.
+
+The rest of this page is for programs, apart from [Page content](#page-content).
 
 ## What the app sends
 | Message | When |
@@ -67,4 +115,8 @@ A tile's `state` is `plain`, `on`, `ok` or `bad`. `on` and `bad` are solid black
 If a key does something you can't undo, ask first.
 
 ## Trust
-A plugin is an ordinary program with the same access as any other app you run. The app shows what a plugin says it uses, but can't check it. New ones start switched off. Read them before you turn them on.
+A plugin that is a program has the same access as any other app you run. The app shows what it says it uses, but can't check it.
+
+A JavaScript plugin can't see your files or other apps, and can only connect to the hosts it lists. It can still send those hosts anything you put in its settings.
+
+New ones start switched off. Read them before you turn them on.

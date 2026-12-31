@@ -109,11 +109,15 @@ struct PagesView: View {
 
 /// A plugin's own settings, and how it is getting on
 struct PluginSettings: View {
+    @Environment(AppModel.self) private var model
     let plugin: Plugin
     var title: String?
     var body: some View {
         Section(title ?? plugin.manifest.name) {
             ForEach(plugin.manifest.settings ?? [], id: \.key) { SettingField(plugin: plugin, setting: $0).id("\(plugin.id)/\($0.key)") }
+            if let keys = plugin.manifest.everywhereKeys {
+                Toggle("Use \(keys) on Every Page", isOn: Binding { model.mayUseKeys(plugin) } set: { model.setMayUseKeys(plugin, $0) })
+            }
             LabeledContent("Status") {
                 switch plugin.status {
                 case .running: Label("Running", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
@@ -122,6 +126,14 @@ struct PluginSettings: View {
                 }
             }
         }
+    }
+}
+
+extension Manifest {
+    /// "Volume up and Mute", or nil if it only wants keys on its own pages
+    var everywhereKeys: String? {
+        let keys = Key.allCases.filter(wants).map(\.name)
+        return keys.isEmpty ? nil : keys.formatted(.list(type: .and))
     }
 }
 

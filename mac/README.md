@@ -26,6 +26,7 @@ scripts/test.sh
 | :--- | :--- |
 | `Sources/DCUKit` | The dial pad itself: USB, packets, drawing, and running plugins. No windows. |
 | `Sources/Softkey` | The app |
+| `Sources/softkey-script` | Runs a JavaScript plugin. Each has a copy of its own, so one that goes wrong can be stopped without harming the rest. |
 | `../plugins/basics` | The basics. They come with the app and start switched on. |
 | `../plugins/optional` | Optional ones. They come with the app and start switched off. |
 | `../protocol/vectors` | The exact bytes to expect, shared with the Python driver's tests |
@@ -33,6 +34,7 @@ scripts/test.sh
 ## What it keeps, and where
 - Settings: `~/Library/Application Support/Softkey/settings.json`
 - Plugins you add: `~/Library/Application Support/Softkey/Plugins`
+- Small values that JavaScript plugins keep: `~/Library/Application Support/Softkey/Store`
 - Passwords and API keys: your login keychain, never in a file
 
 ## Good to know

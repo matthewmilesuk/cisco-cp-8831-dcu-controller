@@ -22,7 +22,7 @@ The Cisco 8831 conference phone has a separate dial pad on a cable: a crisp 396 
 | :--- | :--- |
 | **[Mac app](mac/README.md)** | A native app for Apple silicon. Clock, timer, stopwatch, world clock and your Mac's address out of the box, and the volume and mute keys work from any page. |
 | **[Linux service](linux/README.md)** | Gives a server a face: its name, address and health, with nothing to set up. |
-| **[Plugins](plugins/README.md)** | Everything else is optional. Servers and Now Playing are included, and you can write your own in any language. The same ones run on Mac and Linux. |
+| **[Plugins](plugins/README.md)** | Everything else is optional. Servers and Now Playing are included, and you can write your own in JavaScript or any other language. The same ones run on Mac and Linux, apart from JavaScript ones, which are only on the Mac so far. |
 | **[Python driver](PYTHON.md)** | One small file, for your own project. |
 | **[Simulator](PYTHON.md#trying-it-without-the-hardware)** | Try all of it without owning a dial pad. The Mac app has one built in too. |
 
@@ -71,7 +71,7 @@ Please keep addresses, names and keys out of anything you share. Plugins should 
 
 ## Safety
 - Softkey never changes the dial pad's firmware, on purpose. A failed update could leave it dead.
-- A plugin can do anything any other program can. Only turn on ones you trust.
+- A plugin that is a program can do anything any other program can. One in JavaScript can only connect to the places it lists, and can't see your files. Only turn on ones you trust.
 - Nothing proves who is pressing the keys, so anything disruptive should ask first. [More security notes](PYTHON.md#security-notes).
 
 ## Thanks

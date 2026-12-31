@@ -32,6 +32,7 @@ private struct Saved: Codable {
     var clock = AppModel.ClockStyle.system
     var volumeKeys = true
     var muteKey = true
+    var refused: Set<String> = []   // plugins that may not have keys from any page
 
     init() {}
     /// Anything missing keeps its usual value, so settings survive an update
@@ -41,6 +42,7 @@ private struct Saved: Codable {
         try read(.slots, &slots); try read(.off, &off); try read(.on, &on); try read(.settings, &settings)
         try read(.contrast, &contrast); try read(.extraIDs, &extraIDs); try read(.dimAfter, &dimAfter)
         try read(.clock, &clock); try read(.volumeKeys, &volumeKeys); try read(.muteKey, &muteKey)
+        try read(.refused, &refused)
     }
 }
 
@@ -80,6 +82,7 @@ final class AppModel {
 
     private init() {
         if let data = try? Data(contentsOf: Self.file), let old = try? JSONDecoder().decode(Saved.self, from: data) { saved = old }
+        Plugin.storeFolder = Self.folder.appending(path: "Store")
         pad.look.contrast = saved.contrast
         pad.onPress = { [weak self] in self?.pressed($0) }
         pad.onDisconnect = { [weak self] _ in self?.unit = .missing; self?.findUnit() }
@@ -303,6 +306,16 @@ final class AppModel {
         save()
     }
 
+    /// Whether it may have the keys it wants from any page
+    func mayUseKeys(_ plugin: Plugin) -> Bool { _ = savedVersion; return !saved.refused.contains(plugin.id) }
+    func setMayUseKeys(_ plugin: Plugin, _ may: Bool) {
+        if may { saved.refused.remove(plugin.id) } else { saved.refused.insert(plugin.id) }
+        save()
+    }
+    private func wanting(_ key: Key) -> Plugin? {
+        plugins.first { $0.status == .running && $0.manifest.wants(key) && mayUseKeys($0) }
+    }
+
     func restart(_ plugin: Plugin) { if isOn(plugin) { plugin.start(settings: settings(for: plugin)) } }
 
     /// Copy a plugin in. Like any that isn't built in, it stays off until you turn it on.
@@ -326,6 +339,8 @@ final class AppModel {
         plugin.manifest.settings?.filter { $0.kind == .secret }.forEach { Secrets.write(nil, plugin: plugin.id, key: $0.key) }
         saved.settings[plugin.id] = nil
         saved.on.remove(plugin.id)
+        saved.refused.remove(plugin.id)
+        if let file = Plugin.storeFile(for: plugin.id) { try? FileManager.default.removeItem(at: file) }
         save()
     }
 
@@ -371,6 +386,7 @@ final class AppModel {
 
     private func pressed(_ key: Key) {
         // Volume and mute work straight away, even in the dark or while the Mac is locked
+        if let plugin = wanting(key) { wake(); return plugin.press(key.rawValue, on: nil) }
         if key == .mute, muteKey { wake(); return toggleMic() }
         if key == .volumeUp || key == .volumeDown, volumeKeys { wake(); return turn(key) }
         guard !isAsleep, !isLocked else { return }

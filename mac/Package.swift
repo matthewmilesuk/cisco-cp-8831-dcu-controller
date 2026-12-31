@@ -9,6 +9,7 @@ let package = Package(
         .target(name: "DCUKit", swiftSettings: [.swiftLanguageMode(.v5)],
                 linkerSettings: [.linkedFramework("IOUSBHost"), .linkedFramework("IOKit")]),
         .executableTarget(name: "Softkey", dependencies: ["DCUKit"], swiftSettings: [.swiftLanguageMode(.v5)]),
-        .testTarget(name: "DCUKitTests", dependencies: ["DCUKit"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .executableTarget(name: "softkey-script", swiftSettings: [.swiftLanguageMode(.v5)]),
+        .testTarget(name: "DCUKitTests", dependencies: ["DCUKit", "softkey-script"], swiftSettings: [.swiftLanguageMode(.v5)]),
     ]
 )
