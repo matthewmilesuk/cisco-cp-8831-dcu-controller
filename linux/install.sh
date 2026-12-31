@@ -28,7 +28,7 @@ if [ "${1:-}" = --uninstall ]; then
     rm -f "$service" "$rule" "$ping"
     rm -rf "$app"
     systemctl daemon-reload
-    if command -v udevadm >/dev/null; then udevadm control --reload; fi
+    if command -v udevadm >/dev/null; then udevadm control --reload 2>/dev/null || true; fi
     if getent passwd softkey >/dev/null; then deluser --quiet --system softkey; fi
     echo "Softkey has been removed."
     [ ! -d "$settings" ] || echo "Your settings are still in $settings."
@@ -46,11 +46,12 @@ getent group dcu >/dev/null || addgroup --quiet --system dcu
 getent passwd softkey >/dev/null || adduser --quiet --system --group --no-create-home --home /nonexistent softkey
 
 # Some systems let nobody but root use ping. Where that is so, allow it for Softkey and no one else.
-if [ "$(tr -s '[:space:]' ' ' < /proc/sys/net/ipv4/ping_group_range)" = "1 0 " ]; then
+# "1 0" is nobody, and in some containers nobody shows as 65534.
+case $(tr -s '[:space:]' ' ' < /proc/sys/net/ipv4/ping_group_range) in "1 0 "|"65534 65534 ")
     group=$(getent group softkey | cut -d: -f3)
     echo "net.ipv4.ping_group_range = $group $group" > "$ping"
-    sysctl -q -p "$ping" || echo "Could not allow ping. Give servers a port or web address instead."
-fi
+    sysctl -q -p "$ping" || echo "Could not allow ping. Give servers a port or web address instead." ;;
+esac
 
 # A fresh copy each time, so nothing old is left behind
 rm -rf "$app.new"
@@ -72,11 +73,11 @@ chmod 640 "$settings/config.toml"
 mkdir -p "$(dirname "$rule")"
 install -m 644 "$here/linux/60-softkey.rules" "$rule"
 install -m 644 "$here/linux/softkey.service" "$service"
-if command -v udevadm >/dev/null; then
-    udevadm control --reload
+# Many containers have udevadm but nothing running behind it
+if command -v udevadm >/dev/null && udevadm control --reload 2>/dev/null; then
     udevadm trigger --subsystem-match=usb
 else
-    echo "There is no udev here, as in most containers. Permission to use the dial pad has to come from the host."
+    echo "udev is not running here, as in most containers. Permission to use the dial pad has to come from the host."
 fi
 systemctl daemon-reload
 systemctl enable --quiet softkey

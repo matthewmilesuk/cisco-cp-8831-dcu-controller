@@ -11,11 +11,12 @@ fi
 getent passwd softkey >/dev/null || adduser --quiet --system --group --no-create-home --home /nonexistent softkey
 
 # Some systems let nobody but root use ping. Where that is so, allow it for Softkey and no one else.
-if [ "$(tr -s '[:space:]' ' ' < /proc/sys/net/ipv4/ping_group_range)" = "1 0 " ]; then
+# "1 0" is nobody, and in some containers nobody shows as 65534.
+case $(tr -s '[:space:]' ' ' < /proc/sys/net/ipv4/ping_group_range) in "1 0 "|"65534 65534 ")
     group=$(getent group softkey | cut -d: -f3)
     echo "net.ipv4.ping_group_range = $group $group" > "$ping"
-    sysctl -q -p "$ping" || echo "Could not allow ping. Give servers a port or web address instead."
-fi
+    sysctl -q -p "$ping" || echo "Could not allow ping. Give servers a port or web address instead." ;;
+esac
 
 # Softkey can read its settings and plugins, but not change them
 chown root:softkey /etc/softkey
@@ -26,8 +27,8 @@ if [ -f /etc/softkey/config.toml ]; then
 fi
 
 if command -v udevadm >/dev/null; then
-    udevadm control --reload || true
-    udevadm trigger --subsystem-match=usb || true
+    udevadm control --reload 2>/dev/null || true
+    udevadm trigger --subsystem-match=usb 2>/dev/null || true
 fi
 if [ -e /opt/softkey/.new ]; then
     systemctl enable --quiet softkey || true

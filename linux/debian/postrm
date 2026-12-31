@@ -28,4 +28,4 @@ purge)
     ;;
 esac
 if [ -d /run/systemd/system ]; then systemctl daemon-reload || true; fi
-if command -v udevadm >/dev/null; then udevadm control --reload || true; fi
+if command -v udevadm >/dev/null; then udevadm control --reload 2>/dev/null || true; fi
