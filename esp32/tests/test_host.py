@@ -1,0 +1,531 @@
+"""
+Everything but the board itself, on this computer:
+
+    ./fetch.sh && make -f tests/Makefile && python3 -m unittest discover -s tests -p test_host.py
+"""
+import http.server
+import json
+import random
+import subprocess
+import tempfile
+import threading
+import time
+import unittest
+import zoneinfo
+from base64 import b64encode
+from datetime import datetime, timezone
+from pathlib import Path
+
+from common import ESP, PASSWORD, ROOT, Site, differences, pages, picture, plugin, read_digits, says
+from test_home_assistant import ITEMS, TOKEN, PretendHomeAssistant
+
+BUILD = ESP / 'build-host'
+port = random.randrange(20000, 30000)
+
+
+class CoreTest(unittest.TestCase):
+    def test_parts(self):
+        zones = sorted(zoneinfo.available_timezones() - {'localtime', 'Factory'})
+        when = [int(datetime(year, month, day, hour, 59, 59, tzinfo=timezone.utc).timestamp())
+                for year in (2028, 2029) for month in range(1, 13) for day in (1, 14, 28) for hour in (0, 13)]
+        # Either side of the changes in Europe in 2028, and Australia
+        when += [1837645199, 1837645200, 1856393999, 1856394000, 1853942399, 1853942400]
+        # Rules that follow the moon can't be written this way
+        zones = [zone for zone in zones if zone not in ('Africa/Casablanca', 'Africa/El_Aaiun')]
+        asked = [(zone, second) for zone in zones for second in when]
+        done = subprocess.run([BUILD / 'core', ROOT / 'protocol/vectors'], input=''.join(f'{zone} {second}\n' for zone, second in asked), capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stdout[:2000])
+        for (zone, second), said in zip(asked, done.stdout.splitlines(), strict=True):
+            t = datetime.fromtimestamp(second, zoneinfo.ZoneInfo(zone))
+            self.assertEqual(said, f'{zone} {t.year}-{t.month}-{t.day} {t.hour}:{t.minute}:{t.second} {t:%A}')
+
+    def test_pages_look_like_linux(self):
+        tiles = [{'text': 'Router', 'state': 'ok'}, {'text': 'NAS', 'state': 'bad'}, {'text': 'Lamp', 'state': 'on'}, {'text': 'A very long name indeed'}, {'text': 'Zoë’s café'}]
+        cases = [
+            ({'title': 'nas-01', 'detail': '14:05', 'big': '192.0.2.10', 'lines': ['All well']}, ['Load', 'Clock', 'Timer', 'More'], None),
+            ({'title': 'Clock', 'detail': 'Thu 31 Dec', 'big': '14:05:09'}, ['Back'], None),
+            ({'title': 'Servers', 'detail': '1 of 5 down', 'tiles': tiles}, ['Back', 'Check'], None),
+            ({'title': 'Load', 'bars': [{'label': 'CPU', 'value': .42}, {'label': 'Memory', 'value': 9, 'text': '6.4 GB'}, {'label': 'Disk', 'value': 'x'}]}, ['Back'], None),
+            ({'title': 'x', 'big': '21:30', 'lines': ['one', 'two', 'three']}, ['Back'], 'NAS is down +2'),
+            ({'tiles': [{'text': str(i)} for i in range(12)]}, ['Back', '', '', ''], 'A very long note that cannot possibly fit in the box'),
+            ({'title': 'Живой', 'lines': ['Привет, мир', 'a' * 80, 5, None]}, [], None),
+            ({'title': 5, 'big': ['odd'], 'lines': 'odd', 'bars': {}, 'tiles': None, 'image': 'odd'}, ['Back'], None),
+            ({'lines': ['a', 'b', 'c', 'd', 'e', 'f', 'g']}, ['', 'Two'], None)]
+        asked = '\n'.join(json.dumps({'page': page, 'keys': keys, 'note': note}) for page, keys, note in cases)
+        drawn = subprocess.run([BUILD / 'pages'], input=asked.encode(), capture_output=True, check=True).stdout
+        self.assertEqual(len(drawn), 8100 * len(cases))
+        for i, (page, keys, note) in enumerate(cases):
+            ours = picture(drawn[i * 8100:(i + 1) * 8100])
+            if page.get('title') == 5:
+                continue        # only has to survive it
+            self.assertLessEqual(differences(ours, pages.draw(page, keys, note)), 6, page)
+
+
+class Running(unittest.TestCase):
+    options = ()
+
+    def setUp(self):
+        global port
+        port += 1
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.begin()
+
+    def begin(self):
+        self.program = subprocess.Popen([BUILD / 'softkey-host', str(port), self.folder.name, *self.options], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+        self.said = []
+        ready = threading.Event()
+
+        def listen(program, said):
+            for line in program.stdout:
+                said.append(line.rstrip('\n'))
+                if line == 'ready\n':
+                    ready.set()
+        threading.Thread(target=listen, args=(self.program, self.said), daemon=True).start()
+        self.assertTrue(ready.wait(10))
+        self.addCleanup(self.end)
+        self.site = Site(port)
+
+    def end(self):
+        self.program.kill()
+        self.program.wait()
+        self.program.stdin.close()
+        self.program.stdout.close()
+
+    def tell(self, line):
+        self.program.stdin.write(line + '\n')
+
+    def pad(self):
+        """What the pretend dial pad is showing, and whether it is lit"""
+        before = len(self.said)
+        self.tell('screen')
+        line = self.site.until(lambda: next((line for line in self.said[before:] if line.startswith('screen ')), None), 'the pretend dial pad')
+        _, lit, data = line.split()
+        return picture(bytes.fromhex(data)), lit == '1'
+
+    def set_up(self):
+        self.site.fine('/api/setup/code')
+        code = read_digits(self.pad()[0], spaced=True)
+        self.site.fine('/api/setup', {'code': code, 'password': PASSWORD, 'zone': 'Europe/London'})
+
+
+class FirstTimeTest(Running):
+    def test_password(self):
+        site = self.site
+        self.assertTrue(site.get('/api/state')[1]['needsPassword'])
+        for path in ('/api/all', '/api/screen', '/api/wifi', '/api/plugin/found'):
+            self.assertEqual(site.ask('GET', path)[0], 401, path)
+        for path in ('/api/key', '/api/settings', '/api/plugin/look', '/api/plugin/add', '/api/apikey/make', '/api/restart', '/api/update', '/api/password', '/api/wifi/join'):
+            self.assertEqual(site.ask('POST', path, {})[0], 401, path)
+        self.assertEqual(site.post('/api/setup', {'code': '', 'password': PASSWORD})[0], 410)
+        site.fine('/api/setup/code')
+        shown, _ = self.pad()
+        code = read_digits(shown, spaced=True)
+        self.assertTrue(says(shown, {'title': 'Setting a password', 'big': f'{code[:3]} {code[3:]}', 'lines': ['Type this on the web page.', "If you didn't ask for it, press any key."]}, ['Cancel']))
+        wrong = '000000' if code != '000000' else '111111'
+        self.assertEqual(site.post('/api/setup', {'code': wrong, 'password': PASSWORD})[0], 403)
+        self.assertEqual(site.post('/api/setup', {'code': code, 'password': 'short'})[0], 400)
+        site.fine('/api/setup', {'code': code, 'password': PASSWORD})
+        self.assertEqual(site.get('/api/all')[0], 200)
+        # Not twice
+        self.assertEqual(site.post('/api/setup/code')[0], 403)
+        self.assertEqual(site.post('/api/setup', {'code': code, 'password': 'another password'})[0], 403)
+        kept = Path(self.folder.name, 'settings.json').read_text()
+        self.assertNotIn(PASSWORD, kept)
+        self.assertGreaterEqual(json.loads(kept)['password']['rounds'], 10000)
+
+    def test_cancelled_at_the_dial_pad(self):
+        self.site.fine('/api/setup/code')
+        code = read_digits(self.pad()[0], spaced=True)
+        self.tell('key 5')
+        time.sleep(0.2)
+        self.assertEqual(self.site.post('/api/setup', {'code': code, 'password': PASSWORD})[0], 410)
+
+    def test_code_cannot_be_guessed(self):
+        self.site.fine('/api/setup/code')
+        code = read_digits(self.pad()[0], spaced=True)
+        for i in range(5):
+            self.assertEqual(self.site.post('/api/setup', {'code': str(i), 'password': PASSWORD})[0], 403)
+        self.assertEqual(self.site.post('/api/setup', {'code': code, 'password': PASSWORD})[0], 429)
+
+
+class WebsiteTest(Running):
+    def setUp(self):
+        super().setUp()
+        self.set_up()
+
+    def is_home(self, note=None):
+        clock = f'{datetime.now(zoneinfo.ZoneInfo("Europe/London")):%H:%M}'
+        return says(self.site.screen(), {'title': 'Softkey', 'detail': clock, 'big': '192.0.2.10', 'lines': [' ' if note else 'Wired']}, ['Clock', 'Timer', 'Stopwatch', 'More'], note)
+
+    def test_login(self):
+        _, headers, _ = Site(port).ask('POST', '/api/login', {'password': PASSWORD})
+        self.assertIn('HttpOnly', headers['Set-Cookie'])
+        self.assertIn('SameSite=Strict', headers['Set-Cookie'])
+        other = Site(port)
+        for _ in range(5):
+            self.assertEqual(other.post('/api/login', {'password': 'wrong'})[0], 403)
+        self.assertEqual(other.post('/api/login', {'password': PASSWORD})[0], 429)
+        self.assertEqual(self.site.get('/api/all')[0], 200)         # someone already in carries on
+        self.site.fine('/api/logout')
+        self.assertEqual(self.site.get('/api/all')[0], 401)
+
+    def test_changing_the_password(self):
+        second = Site(port)
+        second.fine('/api/login', {'password': PASSWORD})
+        self.assertEqual(self.site.post('/api/password', {'old': 'wrong', 'new': 'a new password'})[0], 403)
+        self.site.fine('/api/password', {'old': PASSWORD, 'new': 'a new password'})
+        self.assertEqual(self.site.get('/api/all')[0], 200)
+        self.assertEqual(second.get('/api/all')[0], 401)
+
+    def test_other_websites_are_refused(self):
+        key = {'key': 'soft2'}
+        site = self.site
+        self.assertEqual(site.ask('POST', '/api/key', key, own=False)[0], 403)
+        self.assertEqual(site.ask('POST', '/api/key', key, headers={'Origin': 'http://evil.example'})[0], 403)
+        self.assertEqual(site.ask('POST', '/api/key', key, headers={'Sec-Fetch-Site': 'cross-site'})[0], 403)
+        self.assertEqual(site.ask('POST', '/api/key', key, headers={'Origin': f'http://127.0.0.1:{port}', 'Sec-Fetch-Site': 'same-origin'})[0], 200)
+        # A name made to lead here
+        for path in ('/', '/api/all', '/api/state'):
+            self.assertEqual(site.ask('GET', path, headers={'Host': 'evil.example'})[0], 403, path)
+        self.assertEqual(site.ask('GET', '/api/all', headers={'Host': 'softkey.local'})[0], 200)
+        site.fine('/api/settings', {'webName': 'dialpad.example'})
+        self.assertEqual(site.ask('GET', '/api/all', headers={'Host': 'dialpad.example'})[0], 200)
+
+    def test_files(self):
+        status, headers, data = self.site.ask('GET', '/')
+        self.assertEqual((status, headers['Content-Encoding']), (200, 'gzip'))
+        self.assertEqual(self.site.ask('GET', '/', headers={'If-None-Match': headers['ETag']})[0], 304)
+        self.assertEqual(self.site.ask('GET', '/../settings.json')[0], 404)
+
+    def test_settings(self):
+        site = self.site
+        for wrong in ({'zone': 'Mars/Base'}, {'contrast': 31}, {'contrast': 1.5}, {'hours': '13'}, {'usb': '1cbe'}, {'usb': '1cbe:00ff'}, {'name': ''}, {'timeServer': 'a b'}):
+            self.assertEqual(site.post('/api/settings', wrong)[0], 400, wrong)
+        site.fine('/api/settings', {'name': 'Desk', 'zone': 'Asia/Tokyo', 'hours': '12', 'contrast': 20, 'dimAfter': 0, 'timeServer': '192.0.2.1'})
+        t = datetime.now(zoneinfo.ZoneInfo('Asia/Tokyo'))
+        clock = f'{t:%I:%M %p}'.lstrip('0')
+        site.until_says({'title': 'Desk', 'detail': clock, 'big': '192.0.2.10', 'lines': ['Wired']}, ['Clock', 'Timer', 'Stopwatch', 'More'])
+        self.end()
+        self.begin()
+        self.site.fine('/api/login', {'password': PASSWORD})
+        self.assertEqual(self.site.get('/api/all')[1]['name'], 'Desk')
+
+    def test_keys_and_pages(self):
+        site = self.site
+        self.tell('key soft4')
+        site.until_says({'tiles': [{'text': 'World Clock' if n == 0 else ''} for n in range(9)]}, ['Back', '', '', 'About'])
+        self.tell('key 1')
+        site.until(lambda: says(site.screen(), {'title': 'World Clock', 'lines': [
+            f'{datetime.now(zoneinfo.ZoneInfo(zone)):%H:%M  %a}   {name}' for name, zone in (('London', 'Europe/London'), ('New York', 'America/New_York'), ('Tokyo', 'Asia/Tokyo'))]}, ['Back']), 'World Clock')
+        self.tell('key ok')
+        site.until(lambda: self.is_home(), 'home')
+        # The dial pad itself, from its packets, shows the same
+        self.assertEqual(self.pad()[0].tobytes(), site.screen().tobytes())
+        site.fine('/api/keys', {'soft1': 'clock/stopwatch', '5': 'clock/world', 'soft2': ''})
+        keys = site.get('/api/all')[1]['keys']
+        self.assertEqual((keys['soft1'], keys['5'], keys['soft2']), ('clock/stopwatch', '', ''))
+        self.assertEqual(site.post('/api/keys', {'0': 'clock/clock'})[0], 400)
+
+    def test_timer(self):
+        site = self.site
+        site.press('soft2', '2')
+        site.until_says({'title': 'Timer', 'detail': 'Type a time', 'big': '0:02', 'lines': []}, ['Back', 'Start', 'Clear'])
+        site.press('soft2', 'ok')
+        site.until(lambda: self.is_home('Time’s up'), 'the timer ends')
+        site.press('soft2', 'soft2')
+        site.until_says({'title': 'Timer', 'detail': 'Type a time', 'big': '0:00'}, ['Back', 'Start', 'Clear'])
+
+    def test_unplugging(self):
+        self.tell('unplug')
+        self.site.until(lambda: not self.site.get('/api/state')[1]['pad'])
+        self.site.press('soft3')
+        self.tell('plug')
+        self.site.until_says({'title': 'Stopwatch', 'big': '0:00'}, ['Back', 'Start'])
+        shown, lit = self.pad()
+        self.assertTrue(lit)
+        self.assertEqual(shown.tobytes(), self.site.screen().tobytes())
+
+    def test_forgetting_the_password_takes_someone_at_the_dial_pad(self):
+        site = self.site
+        site.press('soft4', 'soft4', 'soft3')           # nothing happens from here
+        about, _ = self.pad()
+        self.assertTrue(says(about, {'title': 'Softkey', 'detail': f'{datetime.now(zoneinfo.ZoneInfo("Europe/London")):%H:%M}',
+                                     'lines': ['Wired, 192.0.2.10', 'The website has a password', 'Softkey test']}, ['Back', 'Wi-Fi', 'Password']))
+        self.tell('key soft3')
+        time.sleep(0.2)
+        code = read_digits(self.pad()[0])
+        self.assertTrue(says(site.screen(), {'title': 'Look at the dial pad', 'big': 'Private', 'lines': ['It is showing something meant only', 'for whoever is in front of it.']}))
+        site.press(*code)                               # nor can the code be typed from here
+        self.assertEqual(site.get('/api/all')[0], 200)
+        for digit in code:
+            self.tell(f'key {digit}')
+        site.until(lambda: site.get('/api/all')[0] == 401, 'forgotten')
+        self.assertTrue(site.get('/api/state')[1]['needsPassword'])
+
+    def test_api_keys(self):
+        site = self.site
+        key = site.fine('/api/apikey/make', {'name': 'Doorbell'})['key']
+        listed = site.get('/api/all')[1]['apiKeys']
+        self.assertEqual([one['name'] for one in listed], ['Doorbell'])
+        self.assertNotIn(key, json.dumps(site.get('/api/all')[1]))
+        self.assertNotIn(key, Path(self.folder.name, 'settings.json').read_text())
+        outside, given = Site(port), {'Authorization': f'Bearer {key}'}
+        self.assertEqual(outside.ask('GET', '/api/v1/screen')[0], 401)
+        self.assertEqual(outside.ask('GET', '/api/all', headers=given)[0], 401)     # only for its own addresses
+        outside.ask('POST', '/api/v1/alert', {'text': 'Someone is at the door'}, headers=given, own=False)
+        site.until(lambda: self.is_home('Someone is at the door'), 'the alert')
+        status, headers, data = outside.ask('GET', '/api/v1/screen', headers=given)
+        self.assertEqual((status, data[:11]), (200, b'P4\n396 162\n'))
+        self.assertEqual(outside.ask('POST', '/api/v1/key', {'key': 'nope'}, headers=given)[0], 400)
+        self.assertEqual(outside.ask('POST', '/api/v1/key', {'key': 'ok'}, headers=given)[0], 200)
+        site.until(lambda: self.is_home(), 'seen')
+        site.fine('/api/apikey/remove', {'id': listed[0]['id']})
+        self.assertEqual(outside.ask('GET', '/api/v1/screen', headers=given)[0], 401)
+
+    # Plugins
+
+    def test_adding_and_removing(self):
+        site = self.site
+        data = plugin('show("main", { big: "Hello", lines: [settings.colour] })', version='1.1', hosts=['api.example.com'],
+                      settings=[{'key': 'colour', 'label': 'Colour', 'kind': 'choice', 'initial': 'Red', 'options': ['Red', 'Blue']}, {'key': 'token', 'label': 'Token', 'kind': 'secret'}])
+        found = site.fine('/api/plugin/look', data)
+        self.assertEqual((found['name'], found['hosts'], found['source']), ('Sample', ['api.example.com'], 'A .zip file'))
+        self.assertIsNone(site.plugin('test'))
+        self.assertEqual(site.post('/api/plugin/add', {'token': 'wrong'})[0], 410)
+        site.fine('/api/plugin/add', {'token': found['token']})
+        self.assertFalse(site.plugin('test')['on'])
+        site.fine('/api/plugin/switch', {'id': 'test', 'on': True})
+        slot = site.plugin('test')['pages'][0]['slot']
+        self.assertEqual(slot, '2')
+        site.press('soft4', slot)
+        site.until_says({'big': 'Hello', 'lines': ['Red']})
+        self.assertEqual(site.post('/api/plugin/settings', {'id': 'test', 'values': {'colour': 'Green'}})[0], 400)
+        site.fine('/api/plugin/settings', {'id': 'test', 'values': {'colour': 'Blue', 'token': 'very-secret'}})
+        site.until_says({'big': 'Hello', 'lines': ['Blue']})
+        self.assertNotIn('very-secret', json.dumps(site.get('/api/all')[1]))
+        self.assertTrue(site.plugin('test')['settings'][1]['isSet'])
+        # A newer one keeps its settings, but has to be turned on again
+        self.assertEqual(site.fine('/api/plugin/look', plugin('show("main", { big: "Newer", lines: [settings.colour] })', settings=[{'key': 'colour', 'label': 'Colour', 'kind': 'text'}]))['replaces'], 'version 1.1')
+        site.fine('/api/plugin/add', {'token': site.get('/api/plugin/found')[1]['token']})
+        self.assertFalse(site.plugin('test')['on'])
+        self.end()
+        self.begin()
+        site = self.site
+        site.fine('/api/login', {'password': PASSWORD})
+        site.fine('/api/plugin/switch', {'id': 'test', 'on': True})
+        site.press('soft4', '2')
+        site.until_says({'big': 'Newer', 'lines': ['Blue']})
+        site.fine('/api/plugin/remove', {'id': 'test'})
+        self.assertIsNone(site.plugin('test'))
+        self.assertNotIn('very-secret', Path(self.folder.name, 'settings.json').read_text())
+        self.assertEqual(site.post('/api/plugin/remove', {'id': 'clock'})[0], 400)
+        # One can't pass itself off as one that comes with Softkey
+        taken = site.fine('/api/plugin/look', plugin('1', id='clock'))
+        self.assertEqual(site.post('/api/plugin/add', {'token': taken['token']})[0], 400)
+
+    def test_bad_files(self):
+        site = self.site
+        for data in (b'not a zip', plugin('1', id='../up'), plugin('1', script='../x.js'), plugin('x' * 70000), plugin('1')[:-30]):
+            status, answer = site.post('/api/plugin/look', data)
+            self.assertEqual(status, 400)
+            self.assertTrue(answer['problem'])
+        found = site.fine('/api/plugin/look', {'files': {'mine/plugin.json': b64encode(json.dumps({'id': 'mine', 'name': 'Mine', 'script': 'a.js', 'pages': [{'id': 'a'}]}).encode()).decode(), 'mine/a.js': 'MQ=='}})
+        self.assertEqual(found['source'], 'A folder')
+
+    def test_links(self):
+        site = self.site
+        for link in ('http://example.com/a.zip', 'https://example.com/a', 'nonsense', 'https://github.com/owner', 'https://github.com/a/b/tree/main/../../c', 'https://me:pw@example.com/a.zip'):
+            site.fine('/api/plugin/look', {'link': link})
+            answer = site.until(lambda: (got := site.get('/api/plugin/found')) and not (got[1] or {}).get('looking') and got, link)
+            self.assertEqual(answer[0], 400, link)
+
+    def test_limits(self):
+        site = self.site
+        site.add(plugin('show("main", { big: "Fine" }); on("key", key => { if (key === "1") for (;;); if (key === "2") { const all = []; for (;;) all.push("x".repeat(1000) + all.length) } if (key === "3") throw new Error("Oops") })'))
+        site.press('soft4', '2')
+        site.until_says({'big': 'Fine'})
+        site.press('3')
+        site.until(lambda: any('Oops' in line for line in site.plugin('test')['messages']), 'the message')
+        self.assertTrue(site.plugin('test')['running'])
+        site.press('1')
+        start = time.monotonic()
+        site.fine('/api/keys', {})                  # everything else carries on
+        self.assertLess(time.monotonic() - start, 0.5)
+        site.until(lambda: '2 seconds' in site.plugin('test')['problem'], 'stopped for running on')
+        self.assertTrue(site.plugin('clock')['running'])
+        site.fine('/api/plugin/restart', {'id': 'test'})
+        site.until_says({'big': 'Fine'})
+        site.press('2')
+        site.until(lambda: 'memory' in site.plugin('test')['problem'], 'stopped for its memory')
+        site.press('ok')
+        site.until(lambda: self.is_home('Sample stopped'), 'the note')
+
+    def test_what_a_script_can_reach(self):
+        self.site.add(plugin('''
+            const out = {}
+            const tries = { eval: () => eval("1"), fn: () => new Function("1"), hidden: () => (() => {}).constructor("return 1")(), hidden2: () => (async () => {}).constructor("return 1")(),
+                host: () => host("[]"), std: () => std.exit(), settings: () => { "use strict"; settings.a = 1; return settings.a ?? (() => { throw 1 })() }, require: () => require("fs") }
+            for (const name in tries) try { tries[name](); out[name] = "worked" } catch { out[name] = "no" }
+            import("./other.js").then(() => { out.import = "worked" }, () => { out.import = "no" }).then(() => {
+                const t = time("Asia/Tokyo"), kinds = [t.hour, t.day, t.month, t.year].every(n => typeof n === "number")
+                const fine = kinds && /^\\d{4}-\\d\\d-\\d\\d$/.test(t.date) && t.weekday.endsWith("day") && time("Mars/Base") === null
+                show("main", { big: Object.values(out).every(said => said === "no") && fine ? "Safe" : JSON.stringify(out) })
+            })'''))
+        self.site.press('soft4', '2')
+        self.site.until_says({'big': 'Safe'})
+
+    def test_store_and_timers(self):
+        site = self.site
+        script = '''let n = Number(store.get("n") ?? 0); store.set("n", String(n + 1))
+            let problems = 0; for (const [k, v] of [["big", "x".repeat(4001)], ["", "x"]]) try { store.set(k, v) } catch { problems++ }
+            for (let i = 0; i < 40; i++) try { store.set("k" + i, "é".repeat(20)) } catch { problems++ }
+            let ticks = 0; const id = every(0.05, () => { if (++ticks === 3) { cancel(id); after(0.3, () => show("main", { lines: [`${n} ${problems} ${ticks}`] })) } })'''
+        site.add(plugin(script))
+        site.press('soft4', '2')
+        site.until_says({'lines': ['0 11 3']})
+        site.fine('/api/plugin/restart', {'id': 'test'})
+        site.until_says({'lines': ['1 11 3']})
+
+    def test_asking_first(self):
+        site = self.site
+        site.add(plugin('''let n = 0; const draw = () => show("main", { big: String(n), keys: ["Go"], confirm: { soft2: "Restart nginx?" } }); draw()
+            on("key", (key, page, { confirmed }) => { if (key === "soft2") n += confirmed === true ? 10 : 1; if (key === "soft3") n += 100; draw() })'''))
+        site.press('soft4', '2')
+        site.until_says({'big': '0'}, ['Back', 'Go'])
+        site.press('soft2')
+        code = read_digits(site.screen())
+        self.assertNotEqual(code[0], code[1])
+        self.assertTrue(any(says(site.screen(), {'title': 'Restart nginx?', 'detail': f'{left} s', 'big': code, 'lines': ['To go ahead, type this on the number keys']}, ['Cancel']) for left in (15, 14)))
+        site.press('soft3', code[0], code[1])           # soft3 does nothing while it asks
+        site.until_says({'big': '10'}, ['Back', 'Go'])
+        site.press('soft2')
+        wrong = read_digits(site.screen())[::-1]
+        site.press(*wrong)
+        self.assertTrue(says(site.screen(), {'title': 'Restart nginx?', 'big': 'Not done', 'lines': ['That was not the code']}, ['Back']))
+        site.press('soft1', 'soft3')
+        site.until_says({'big': '110'}, ['Back', 'Go'])
+
+    def test_keys_from_any_page(self):
+        site = self.site
+        site.add(plugin('let n = 5; on("key", (key, page) => { if (page !== null) return; n += key === "volumeUp" ? 1 : -1; alert(`Volume ${n}`) })',
+                        everywhere={'keys': ['volumeUp', 'volumeDown'], 'needs': 'player'}, settings=[{'key': 'player', 'label': 'Player', 'kind': 'text'}]))
+        site.press('soft3', 'volumeUp')
+        time.sleep(0.3)
+        site.until_says({'title': 'Stopwatch', 'big': '0:00'}, ['Back', 'Start'])
+        site.fine('/api/plugin/settings', {'id': 'test', 'values': {'player': 'kitchen'}})
+        site.press('volumeUp')
+        site.until_says({'title': 'Stopwatch', 'big': '0:00'}, ['Back', 'Start'], 'Volume 6')
+        site.until_says({'title': 'Stopwatch', 'big': '0:00'}, ['Back', 'Start'])       # and then it goes
+        site.fine('/api/plugin/settings', {'id': 'test', 'values': {}, 'everywhere': False})
+        site.press('volumeUp')
+        time.sleep(0.3)
+        self.assertTrue(says(site.screen(), {'title': 'Stopwatch', 'big': '0:00'}, ['Back', 'Start']))
+
+    def test_only_the_hosts_it_listed(self):
+        asked = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                asked.append((self.headers['Host'], self.path, self.headers.get('Authorization'), self.command, self.rfile.read(int(self.headers.get('Content-Length') or 0))))
+                to = {'/away': f'http://localhost:{self.server.server_port}/there', '/near': '/there', '/port': f'http://127.0.0.1:{second.server_port}/there', '/round': '/round'}.get(self.path)
+                self.send_response(302 if to else 200)
+                if to:
+                    self.send_header('Location', to)
+                self.end_headers()
+                self.wfile.write(b'x' * 300000 if self.path == '/large' else b'"hello"')
+
+            do_POST = do_GET
+
+            def log_message(self, *_):
+                pass
+
+        servers = [http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler) for _ in range(2)]
+        first, second = servers
+        for server in servers:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            self.addCleanup(server.server_close)
+            self.addCleanup(server.shutdown)
+        site = self.site
+        script = '''on("refresh", async () => {
+            const out = []
+            const go = async (path, options) => { try { const r = await http((path.startsWith("http") ? "" : settings.address) + path, options); out.push(r.json()) } catch (e) { out.push("no") } }
+            const headers = { Authorization: "key" }
+            await go("/near", { headers }); await go("/away", { headers }); await go("/port", { headers }); await go("/round"); await go("/large"); await go("http://localhost:PORT/")
+            await go("/post", { method: "POST", body: "hé" }); await go("/bad", { headers: { "X": "a\\r\\nY: b" } })
+            try { await connect("localhost", PORT, 1); out.push("worked") } catch { out.push("no") }
+            out.push(await connect("127.0.0.1", PORT, 1), await connect("127.0.0.1", 1, 1), await ping("127.0.0.1", 1))
+            show("main", { lines: [out.slice(0, 6).join(" "), out.slice(6).join(" ")] })
+        })'''.replace('PORT', str(first.server_port))
+        site.add(plugin(script, hosts=['setting:address'], settings=[{'key': 'address', 'label': 'Address', 'kind': 'text'}]))
+        site.fine('/api/plugin/settings', {'id': 'test', 'values': {'address': f'http://127.0.0.1:{first.server_port}'}})
+        site.press('soft4', '2')
+        site.until_says({'lines': ['hello no hello no no no', 'hello no no true false true']})
+        self.assertNotIn('localhost', ' '.join(str(one[0]) for one in asked))
+        there = [one for one in asked if one[1] == '/there']
+        self.assertEqual([one[2] for one in there[:2]], ['key', None])      # the key stays where it was meant for
+        self.assertIn(('POST', 'hé'.encode()), [(one[3], one[4]) for one in asked])
+        self.assertTrue(site.plugin('test')['running'])
+
+    def test_servers(self):
+        site = self.site
+        up = http.server.ThreadingHTTPServer(('127.0.0.1', 0), http.server.BaseHTTPRequestHandler)
+        threading.Thread(target=up.serve_forever, daemon=True).start()
+        self.addCleanup(up.server_close)
+        self.addCleanup(up.shutdown)
+        self.assertFalse(site.plugin('servers')['on'])
+        site.fine('/api/plugin/settings', {'id': 'servers', 'values': {'servers': f'Router = 127.0.0.1\nNAS = 127.0.0.1:{up.server_port}\nPlex = http://127.0.0.1:9/'}})
+        site.fine('/api/plugin/switch', {'id': 'servers', 'on': True})
+        site.press('soft4', '2')
+        site.until_says({'title': 'Servers', 'detail': '1 of 3 down', 'tiles': [{'text': 'Router', 'state': 'ok'}, {'text': 'NAS', 'state': 'ok'}, {'text': 'Plex', 'state': 'bad'}]}, ['Back', 'Check'])
+        site.press('ok')
+        site.until(lambda: self.is_home('Plex is down'), 'the note')
+
+    def test_home_assistant(self):
+        """The plugin from plugins/optional, exactly as it is"""
+        site = self.site
+        home = PretendHomeAssistant()
+        self.addCleanup(home.close)
+        self.assertFalse(site.plugin('home-assistant')['on'])
+        site.fine('/api/plugin/settings', {'id': 'home-assistant', 'values': {'address': home.address, 'token': TOKEN, 'items': ITEMS, 'player': 'media_player.kitchen'}})
+        site.fine('/api/plugin/switch', {'id': 'home-assistant', 'on': True})
+        site.press('soft4', '2')
+        site.until(lambda: home.asked >= 9, 'it asks')
+        site.until(lambda: not says(site.screen(), {'title': 'House', 'lines': ['Loading']}), 'the page')
+        site.press('1')
+        site.until(lambda: home.states['light.lamp']['state'] == 'on', 'the lamp')
+        site.press('ok', 'volumeUp')
+        site.until(lambda: home.states['media_player.kitchen']['attributes']['volume_level'] == 0.45, 'the volume')
+        site.until(lambda: self.is_home('Volume 45%'), 'the volume shows')
+        self.assertLessEqual(home.most, 4)
+
+
+class HotspotTest(Running):
+    options = ('--offline',)
+
+    def test_setting_up_wifi(self):
+        site = self.site
+        name, password = site.until(lambda: next((line.split()[2:] for line in self.said if line.startswith('wifi: hotspot Softkey')), None), 'the hotspot')
+        shown, _ = self.pad()
+        self.assertTrue(says(shown, {'title': 'Softkey', 'detail': 'Wi-Fi set-up', 'big': password, 'lines': [f'Join {name} with that password,', 'then open 192.168.4.1']}, ['Clock', 'Timer', 'Stopwatch', 'More']))
+        # A phone looking for a website it knows is sent to this one
+        status, headers, _ = site.ask('GET', '/generate_204', headers={'Host': 'connectivitycheck.example'})
+        self.assertEqual((status, headers['Location']), (302, 'http://192.168.4.1/'))
+        self.assertEqual(site.ask('GET', '/api/all')[0], 401)       # Wi-Fi only, until there is a password
+        places = site.until(lambda: site.get('/api/wifi')[1]['places'], 'networks')
+        self.assertEqual(places[0], {'name': 'Home', 'strength': 3, 'locked': True})
+        site.fine('/api/wifi/join', {'name': 'Home', 'password': 'wrong horse'})
+        site.until(lambda: site.get('/api/wifi')[1]['problem'], 'it says why')
+        self.assertTrue(site.get('/api/wifi')[1]['hotspot'])
+        site.fine('/api/wifi/join', {'name': 'Home', 'password': 'correct horse'})
+        site.until(lambda: site.get('/api/wifi')[1]['kind'] == 'wifi', 'joined')
+        self.assertEqual(site.get('/api/wifi')[1]['address'], '192.0.2.77')
+        self.assertNotIn('correct horse', json.dumps(site.get('/api/wifi')[1]))
+        # A wrong one later loses nothing
+        site.fine('/api/wifi/join', {'name': 'Other', 'password': 'whatever1'})
+        site.until(lambda: site.get('/api/wifi')[1]['problem'], 'it says why')
+        self.assertEqual(json.loads(Path(self.folder.name, 'settings.json').read_text())['wifi']['name'], 'Home')
+
+
+if __name__ == '__main__':
+    unittest.main()

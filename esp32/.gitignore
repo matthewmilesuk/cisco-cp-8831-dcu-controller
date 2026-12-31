@@ -1,0 +1,5 @@
+build*/
+components/quickjs/src/
+components/littlefs/
+sdkconfig
+sdkconfig.old
