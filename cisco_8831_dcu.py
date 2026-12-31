@@ -319,6 +319,7 @@ class CiscoDCU:
         self.debug_mode = False
         self.shutdown_event = threading.Event()
         self.previous_screen = None
+        self.sleep_image = None
         self.is_sleeping = False
         
         self._connect()
@@ -368,9 +369,8 @@ class CiscoDCU:
             self._log("Display sleeping")
             self.is_sleeping = True
             
-            # Save current screen before sleeping
-            if self.lcd.last_image is not None:
-                self.previous_screen = self.lcd.last_image
+            # Nothing to put back unless the message below replaces it
+            self.previous_screen = None
             
             if show_message:
                 img = Image.new('1', (WIDTH, HEIGHT), 0)
@@ -380,7 +380,9 @@ class CiscoDCU:
                 except:
                     font = ImageFont.load_default()
                 draw.text((140, 75), "sleeping...", font=font, fill=1)
+                self.previous_screen = self.lcd.last_image
                 self.lcd.screen(img)
+                self.sleep_image = self.lcd.last_image
             
             self.lcd.backlight(0)
     
@@ -391,7 +393,9 @@ class CiscoDCU:
             self.lcd.backlight(1)
             self.is_sleeping = False
             
-            if restore_screen and self.previous_screen is not None:
+            # Keep anything the program has drawn since going to sleep
+            if (restore_screen and self.previous_screen is not None
+                    and self.lcd.last_image is self.sleep_image):
                 self._log("Restoring previous screen")
                 self.lcd.screen(self.previous_screen)
     
