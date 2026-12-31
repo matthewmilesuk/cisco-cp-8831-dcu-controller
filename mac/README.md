@@ -52,7 +52,7 @@ scripts/test.sh
 - **Keys that need confirming:** if a plugin says a key does something disruptive, Softkey shows a two-digit code to type on the number keys within 15 seconds. Any other ending, such as the wrong code, Cancel, Home or locking the Mac, means nothing is done.
 - **In the dark:** the first key press only turns the light on.
 - **Now Playing:** an optional plugin for Music and Spotify. macOS asks before letting Softkey talk to each one. If you said no, change it in System Settings > Privacy & Security > Automation.
-- **Local network:** macOS may ask to allow this when you turn on a plugin like Servers. If you say no, everything looks down. Change it in System Settings > Privacy & Security > Local Network.
+- **Local network:** macOS may ask to allow this when you turn on a plugin like Servers or Home Assistant. If you say no, everything looks down. Change it in System Settings > Privacy & Security > Local Network.
 
 ## Still to find out from a real unit
 - Whether macOS lets the app open the unit, and whether a V02 has the same USB ID. If not, Hardware > Not Finding It? lets you pick it by hand.

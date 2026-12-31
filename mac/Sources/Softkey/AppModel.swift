@@ -327,7 +327,8 @@ final class AppModel {
         if may { saved.refused.remove(plugin.id) } else { saved.refused.insert(plugin.id) }
         save()
     }
-    private func wanting(_ key: Key) -> Plugin? {
+    /// The plugin that gets this key whatever is on screen, if any
+    func wanting(_ key: Key) -> Plugin? {
         plugins.first { plugin in
             guard plugin.status == .running, plugin.manifest.wants(key), mayUseKeys(plugin) else { return false }
             guard let needs = plugin.manifest.everywhere?.needs, let setting = plugin.manifest.settings?.first(where: { $0.key == needs }) else { return true }

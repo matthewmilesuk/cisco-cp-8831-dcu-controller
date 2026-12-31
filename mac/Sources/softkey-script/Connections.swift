@@ -59,8 +59,8 @@ final class Connections: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     }
 
     private func refusal(for url: URL?) -> String? {
-        guard let url, ["http", "https"].contains(url.scheme?.lowercased()), let host = Self.host(of: url) else { return "That is not a web address" }
-        return allowed.contains(host) ? nil : "\(host) is not in this plugin’s list of hosts"
+        guard let url, ["http", "https"].contains(url.scheme?.lowercased()), let host = Self.host(of: url) else { return "Only http and https addresses work" }
+        return allowed.contains(host) ? nil : "\(host) is not one of this plugin's hosts"
     }
 
     /// Counts it as one of the four, from the moment it is asked for
@@ -93,7 +93,7 @@ final class Connections: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         let task = session.dataTask(with: request)
         fetches[task.taskIdentifier] = Fetch(headers: options.headers.filter { $0.key.lowercased() != "host" }, done: done)
         task.resume()
-        queue.asyncAfter(deadline: .now() + seconds) { [self] in stop(task, "It took too long") }
+        queue.asyncAfter(deadline: .now() + seconds) { [self] in stop(task, "No answer in time") }
     }
 
     private func stop(_ task: URLSessionTask, _ why: String) {
@@ -124,23 +124,35 @@ final class Connections: NSObject, URLSessionDataDelegate, @unchecked Sendable {
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         fetches[dataTask.taskIdentifier]?.data.append(data)
-        if fetches[dataTask.taskIdentifier]?.data.count ?? 0 > Self.longestReply { stop(dataTask, "The reply is over 256 KB") }
+        if fetches[dataTask.taskIdentifier]?.data.count ?? 0 > Self.longestReply { stop(dataTask, "The reply was over 256 KB") }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
         guard let fetch = fetches.removeValue(forKey: task.taskIdentifier) else { return }
         guard fetch.refusal == nil, error == nil, let response = task.response as? HTTPURLResponse else {
-            return fetch.done(.failure(Refusal(fetch.refusal ?? error?.localizedDescription ?? "No reply")))
+            return fetch.done(.failure(Refusal(fetch.refusal ?? error.map(Self.words) ?? "No reply")))
         }
         let headers = Dictionary(response.allHeaderFields.map { ("\($0)".lowercased(), "\($1)") }) { $1 }
         fetch.done(.success([response.statusCode, headers, String(decoding: fetch.data, as: UTF8.self)]))
+    }
+
+    /// A plugin may show these, so they are short, and the same on every kind of computer
+    private static func words(_ error: any Error) -> String {
+        switch (error as? URLError)?.code {
+        case .timedOut: "No answer in time"
+        case .cannotFindHost, .dnsLookupFailed: "Name not found"
+        case .cannotConnectToHost: "Refused the connection"
+        case .notConnectedToInternet: "No way to reach it"
+        case .serverCertificateUntrusted, .serverCertificateHasUnknownRoot, .serverCertificateHasBadDate, .serverCertificateNotYetValid, .secureConnectionFailed: "Its certificate is not trusted here"
+        default: error.localizedDescription
+        }
     }
 
     // MARK: Is it there?
 
     private func checked(_ host: String) -> Result<String, Refusal> {
         guard let host = Self.host(in: host) else { return .failure(Refusal("That is not a host")) }
-        return allowed.contains(host) ? .success(host) : .failure(Refusal("\(host) is not in this plugin’s list of hosts"))
+        return allowed.contains(host) ? .success(host) : .failure(Refusal("\(host) is not one of this plugin's hosts"))
     }
 
     func connect(_ name: String, port: Double, seconds: Double, done: @escaping Done) {

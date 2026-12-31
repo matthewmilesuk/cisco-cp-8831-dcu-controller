@@ -71,7 +71,12 @@ final class ScriptHost: @unchecked Sendable {
     private struct Message: Decodable {
         var type: String
         var settings: [String: String]?, script: String?, hosts: [String]?, store: String?
-        var page: String?, hours: String?, key: String?, confirmed: Bool?
+        var page: String?, hours: String?, key: String?, confirmed: Yes?
+    }
+    /// Only a real true counts
+    private struct Yes: Decodable {
+        let isTrue: Bool
+        init(from decoder: any Decoder) throws { isTrue = (try? decoder.singleValueContainer().decode(Bool.self)) == true }
     }
 
     func receive(_ line: String) {
@@ -80,7 +85,7 @@ final class ScriptHost: @unchecked Sendable {
             switch message.type {
             case "start": start(message)
             case "refresh": send("refresh", [message.page ?? "", ["hours": message.hours ?? "24"]])
-            case "key": send("key", [message.key ?? "", message.page ?? NSNull(), ["confirmed": message.confirmed == true]])
+            case "key": send("key", [message.key ?? "", message.page ?? NSNull(), ["confirmed": message.confirmed?.isTrue == true]])
             case "stop":
                 send("stop", [])
                 if network?.isBusy != true { exit(0) }      // otherwise it has a second to finish
@@ -100,8 +105,10 @@ final class ScriptHost: @unchecked Sendable {
     private static func describe(_ error: JSValue?) -> String {
         guard let error else { return "Unknown error" }
         let text = error.toString() ?? "Unknown error"
-        guard error.isObject, let line = error.forProperty("line"), line.isNumber else { return text }
-        return "Line \(line.toInt32()): \(text)"
+        // Where in the plugin, unless it came from the prelude
+        guard error.isObject, let line = error.forProperty("line"), line.isNumber, let file = error.forProperty("sourceURL"), file.isString,
+              let name = URL(string: file.toString())?.lastPathComponent else { return text }
+        return "\(name):\(line.toInt32()): \(text)"
     }
 
     // MARK: Starting
@@ -203,8 +210,8 @@ final class Store {
     /// Returns what went wrong, if anything
     func set(_ key: String, _ value: String) -> String? {
         guard values[key] != value else { return nil }
-        guard !key.isEmpty, key.utf8.count <= 64, value.utf16.count <= 4000 else { return "store keeps up to 4,000 characters under a name of up to 64" }
-        guard values[key] != nil || values.count < 32 else { return "store keeps up to 32 values" }
+        guard !key.isEmpty, key.utf8.count <= 64, value.utf16.count <= 4000 else { return "store is only for small values" }
+        guard values[key] != nil || values.count < 32 else { return "store is full" }
         values[key] = value
         guard let file else { return nil }
         do {

@@ -1,7 +1,7 @@
 # Home Assistant
 Turns the dial pad into a remote control for [Home Assistant](https://www.home-assistant.io): lights, switches, scenes and speakers on the number keys, and sensors at a glance. The same plugin is meant for Linux, Mac and ESP32.
 
-**Not yet tried with a real Home Assistant.** So far it has only been tested on Linux, with a pretend one.
+**Not yet tried with a real Home Assistant.** So far it has only been tested on Linux and Mac, with a pretend one.
 
 ## Setting it up
 **1. Make a separate user.** The dial pad's token can do whatever its user can, so don't use your own.
@@ -12,7 +12,7 @@ Turns the dial pad into a remote control for [Home Assistant](https://www.home-a
 
 This keeps your settings, users and apps safe if the token gets out. It doesn't limit it to the things you list: Home Assistant lets every ordinary user control every device, locks included. If a dial pad is lost, delete its token from the same page.
 
-**2. Fill in the settings.** On Linux:
+**2. Fill in the settings.** On a Mac, choose Plugins > Home Assistant, turn it on and fill them in there. The token is kept in your keychain. On Linux:
 
 ```toml
 [keys]
@@ -46,7 +46,7 @@ Solid black means on, open, unlocked or playing. A cross means Home Assistant ha
 | Sensors, heating and anything else | Shows more about it |
 | Locks, alarms, covers and garage doors | Shows how it is. They can't be worked from here for now, as nothing proves who is pressing the keys. |
 
-**Volume and mute** work your chosen speaker from any page, and show the level for a moment. To keep those keys for other things, put `everywhere = false` in this plugin's section.
+**Volume and mute** work your chosen speaker from any page, and show the level for a moment. To keep those keys for other things, leave the speaker empty. Or on Linux, put `everywhere = false` in this plugin's section, and on a Mac, turn it off in the plugin's settings.
 
 It asks Home Assistant for news every 5 seconds while its page is showing, and not at all the rest of the time.
 

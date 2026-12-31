@@ -1,10 +1,10 @@
 # Writing a plugin
 The same plugins run on [Mac](../mac/README.md) and [Linux](../linux/README.md). A plugin is a folder with a `plugin.json` and either a script or a program:
 
-- **[JavaScript](#javascript)** is the easy way. There is nothing to install, and it can only connect to the places it lists. The Mac app runs these now. Linux and the ESP32 version are to follow, with the same folder working on all of them.
+- **[JavaScript](#javascript)** is the easy way. It can only connect to the places it lists, and the same folder works on Mac and Linux, and later on the ESP32. A Mac needs nothing extra. Linux needs Node (`sudo apt install nodejs`).
 - **A program in any language** can do anything an app can. The app runs it and they swap lines of JSON: it reads from standard input and writes to standard output. These work on Mac and Linux.
 
-In the app, **Make a Plugin > New Plugin** gives you a working one to change. [`basics/this-computer`](basics/this-computer) is a short, complete example. [`optional/servers`](optional/servers) shows how to keep watch in the background.
+In the app, **Make a Plugin > New Plugin** gives you a working one to change. [`basics/this-computer`](basics/this-computer) is a short, complete example. [`optional/servers`](optional/servers) shows how to keep watch in the background, and [`optional/home-assistant`](optional/home-assistant) is a full one in JavaScript.
 
 ## plugin.json
 ```json
@@ -62,7 +62,7 @@ The script runs once at the start, then waits. It has ordinary JavaScript and th
 | `alert(text, { sound: true })` | Something they should know now. `alert('')` when it's over. |
 | `home()`, `log(text)` | Go to the home page, or write to Messages in the app |
 | `on('refresh', (page, { hours }) => …)` | It wants that page now. `hours` is `'24'` or `'12'`. |
-| `on('key', (key, page, { confirmed }) => …)` | A key was pressed. `page` is `null` for one from `everywhere`. `confirmed` is `true` only when Softkey asked first and the person typed the code. Don't do anything disruptive without it. |
+| `on('key', (key, page, { confirmed }) => …)` | A key was pressed. `page` is `null` for one from `everywhere`. `confirmed` is `true` only when Softkey asked first and the person typed the code. Don't do anything disruptive without it. See [Asking first](#asking-first). |
 | `on('stop', () => …)` | Time to finish. You have a second. |
 | `await http(url, { method, headers, body, timeout })` | Gives `{ status, headers, text, json() }`. Header names are in small letters. It fails if there is no reply. `timeout` is in seconds, usually 10 and at most 60. |
 | `await connect(host, port, seconds)` | `true` if something answers there |
@@ -75,7 +75,7 @@ The script runs once at the start, then waits. It has ordinary JavaScript and th
 
 **Limits:** 64 KB of script, 2 seconds without a break, 1 MB of memory, 256 KB for each reply and 4 requests at once. `connect` and `ping` count as requests. A reply that is too big only fails that request. Going over any of the others stops the plugin, and nothing else. A Mac allows about 64 MB of memory, because its engine is bigger, but keep under 1 MB if you want it to work on small boards.
 
-The rest of this page is for programs, apart from [Page content](#page-content).
+The rest of this page is for programs, apart from [Page content](#page-content) and [Asking first](#asking-first).
 
 ## What the app sends
 | Message | When |
@@ -132,8 +132,6 @@ The app does the asking, so it looks and works the same everywhere and a plugin 
 - You aren't told if the person says no.
 - You still get `refresh`, and can still send pages. If the question for that key changes or goes, the app drops it, so nobody agrees to one thing and gets another.
 
-**The Linux version does this now. The Mac app doesn't yet**, so there the key arrives without `confirmed`.
-
 ### For anyone writing an app that runs plugins
 1. When a key is about to be sent to a plugin, look in `confirm` in the last content it sent for that page. If the key isn't there, send it as usual, without `confirmed`. `soft1` and `ok` are never sent, so are never asked about.
 2. If it is there, send nothing. Show the question, a code and the time left. If the text is empty or isn't text, ask "Are you sure?". If `confirm` itself isn't an object, ask that about every key.
@@ -142,33 +140,6 @@ The app does the asking, so it looks and works the same everywhere and a plugin 
 5. If both digits are right, send the first key with `"confirmed":true` and go back to the page.
 6. If they're wrong, time runs out, or the question for that key is no longer the same, send nothing. Say so for about 3 seconds, and keep other keys from the plugin during that time so a late digit isn't taken as a new key press. Wait for both digits before saying they're wrong, for the same reason.
 7. Drop the question if the person leaves the page, or the plugin goes home, stops or restarts.
-
-## In JavaScript
-A plugin can be one JavaScript file instead of a program. Then the same folder works on Linux, and soon on the Mac and the ESP32. On Linux it needs Node (`sudo apt install nodejs`). Leave out `run` and add:
-
-```json
-"script": "plugin.js",
-"hosts": ["api.example.com", "setting:address"]
-```
-
-`hosts` is the only places it may go. `setting:address` means whatever is in that setting. To have the volume or mute keys from any page, add `"everywhere": { "keys": ["volumeUp", "volumeDown"], "needs": "player" }`, where `needs` is a setting that has to be filled in first.
-
-The script runs once, and has only these:
-
-| | |
-| :--- | :--- |
-| `settings` | Your settings, as text |
-| `show(page, content)` `alert(text, {sound})` `home()` `log(text)` | The same as the messages above |
-| `on("refresh", (page, {hours}) => …)` | It wants that page now |
-| `on("key", (key, page, {confirmed}) => …)` | `page` is null for a key from another page |
-| `on("stop", () => …)` | Time to finish |
-| `await http(url, {method, headers, body, timeout})` | Gives `status`, `headers`, `text` and `json()` |
-| `await connect(host, port, seconds)` `await ping(host, seconds)` | true or false |
-| `every(seconds, fn)` `after(seconds, fn)` `cancel(id)` | Timers |
-| `time(zone)` | `hour`, `minute`, `second`, `day`, `date`, `weekday`, `month` and `year` |
-| `store.get(key)` `store.set(key, text)` | Small values, kept across restarts |
-
-Limits: 1 MB of memory, 2 seconds without a break, 64 KB of script, 256 KB in a reply and four requests at once. `import` and `eval` aren't there. [`optional/home-assistant`](optional/home-assistant) is a full example.
 
 ## Trust
 A plugin that is a program has the same access as any other app you run. The app shows what it says it uses, but can't check it.

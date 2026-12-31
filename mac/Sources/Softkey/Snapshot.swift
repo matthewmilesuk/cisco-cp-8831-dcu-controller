@@ -48,11 +48,13 @@ import SwiftUI
             // A made-up track, as opening Music here would be rude
             let sample = AppModel.pluginFolder.appending(path: "sample")
             try? FileManager.default.createDirectory(at: sample, withIntermediateDirectories: true)
-            try? #"{"id":"sample","name":"Sample","summary":"","version":"1","script":"plugin.js","hosts":["127.0.0.1"],"everywhere":["mute","volumeUp"],"pages":[{"id":"p","name":"Now Playing"}]}"#.write(to: sample.appending(path: "plugin.json"), atomically: true, encoding: .utf8)
+            try? #"{"id":"sample","name":"Sample","summary":"","version":"1","script":"plugin.js","hosts":["127.0.0.1"],"everywhere":{"keys":["mute","volumeUp"],"needs":"player"},"settings":[{"key":"player","label":"Speaker","kind":"text"}],"pages":[{"id":"p","name":"Now Playing"}]}"#.write(to: sample.appending(path: "plugin.json"), atomically: true, encoding: .utf8)
             try? #"on('refresh', page => show(page, {title: 'Now Playing', detail: 'Music', big: 'Copper Kettle', lines: ['The Pretend Trio', '1:23 of 4:05'], keys: ['Previous', 'Pause', 'Next'], confirm: {9: 'Restart nginx?'}})); on('key', (key, page, {confirmed}) => { const text = page === null ? key : key + confirmed; log(text); alert(text) })"#.write(to: sample.appending(path: "plugin.js"), atomically: true, encoding: .utf8)
             model.loadPlugins()
             if let plugin = model.plugins.first(where: { $0.id == "sample" }) {
                 model.setOn(plugin, true)
+                print(model.wanting(.mute) == nil ? "ok  " : "FAIL", "it leaves the keys alone until its setting is filled in")
+                if let player = plugin.manifest.settings?.first { model.change(player, of: plugin, to: "kitchen") }
                 model.go(.page(PageID("sample", "p")))
                 try? await Task.sleep(for: .seconds(1.5))
                 capture(window, to: folder.appending(path: "music\(ending).png"))
@@ -120,7 +122,7 @@ import SwiftUI
         guard let unit = model.pad.connection as? SimulatedDCU else { return print("FAIL no pretend unit") }
         await pause(1)
         expect("starts on home, lit", model.route == .home && unit.current.backlight)
-        expect("basics on, optional off", model.plugins.allSatisfy { model.isOn($0) == (model.group(of: $0) == .basic) } && model.plugins.count == 4)
+        expect("basics on, optional off", model.plugins.allSatisfy { model.isOn($0) == (model.group(of: $0) == .basic) } && model.plugins.count == 5)
         expect("optional pages stay out of the way", !model.allPages.contains { $0.plugin == "servers" })
         await press(.soft1); await press(.five); await press(.nine)
         expect("timer opens and takes digits", model.plugin(of: PageID("clock", "timer"))?.pages["timer"]?.big == "0:59")

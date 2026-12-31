@@ -9,9 +9,12 @@ final class PretendServer: @unchecked Sendable {
     private(set) var port = 0
     private var most = 0, now = 0
     private let queue = DispatchQueue(label: "pretend")
+    private let answer: ((_ request: String) -> (status: String, body: String))?
     var mostAtOnce: Int { queue.sync { most } }
 
-    init() async {
+    /// Without an answer of your own, it sends back what it was sent
+    init(answer: ((String) -> (status: String, body: String))? = nil) async {
+        self.answer = answer
         listener.newConnectionHandler = { [self] in serve($0) }
         await withCheckedContinuation { ready in
             listener.stateUpdateHandler = { if case .ready = $0 { ready.resume() } }
@@ -26,18 +29,25 @@ final class PretendServer: @unchecked Sendable {
         read(connection, Data())
     }
 
+    private static func length(of request: String) -> Int {
+        let head = request.range(of: "\r\n\r\n").map { request[..<$0.upperBound] } ?? ""
+        let body = head.split(separator: "\r\n").first { $0.lowercased().hasPrefix("content-length:") }?.split(separator: " ").last.flatMap { Int($0) } ?? 0
+        return head.utf8.count + body
+    }
+
     private func read(_ connection: NWConnection, _ earlier: Data) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [self] data, _, _, _ in
             guard let data else { return connection.cancel() }
             let all = earlier + data, request = String(decoding: all, as: UTF8.self)
             // A body can come after the rest
-            guard request.contains("\r\n\r\n"), !request.hasPrefix("POST") || request.hasSuffix("hello") else { return read(connection, all) }
+            guard request.contains("\r\n\r\n"), all.count >= Self.length(of: request) else { return read(connection, all) }
             let path = String(request.split(separator: " ").dropFirst().first ?? "")
             var status = "200 OK", extra = "", body = request, wait = 0.0
             if path.hasPrefix("/to?") { status = "302 Found"; extra = "Location: \(path.dropFirst(4))\r\n"; body = "" }
             if path == "/big" { body = String(repeating: "x", count: 300_000) }
             if path == "/json" { body = #"{"rooms":["Hall"]}"# }
             if path == "/slow" { wait = 0.2 }
+            if let answer { (status, body) = answer(request) }
             now += 1; most = max(most, now)
             queue.asyncAfter(deadline: .now() + wait) { [self] in
                 now -= 1
@@ -166,7 +176,7 @@ final class PretendServer: @unchecked Sendable {
         first.start(settings: [:])
         try await wait("the first") { first.pages["p"]?.big == "1" }
         first.press("1", on: "p")
-        try await wait("a refusal") { first.log.first?.contains("4,000") == true }
+        try await wait("a refusal") { first.log == ["Error: store is only for small values"] }
         first.start(settings: [:])
         try await wait("the second") { first.pages["p"]?.big == "2" }
         first.stop()
@@ -181,9 +191,9 @@ final class PretendServer: @unchecked Sendable {
         #expect(try await result("const r = await http('\(here)/json'); done(r.status + r.headers['x-kind'] + r.json().rooms[0])") == "200testHall")
         let sent = try await result("done((await http('\(here)/', {method: 'post', headers: {'X-Key': 'k'}, body: 'hello'})).text)")
         #expect(sent.hasPrefix("POST / ") && sent.contains("X-Key: k") && sent.hasSuffix("hello"))
-        #expect(try await result("await http('\(here)/big')").contains("over 256 KB"))
-        #expect(try await result("await http('\(here)/slow', {timeout: 0.1})").contains("refused"))
-        #expect(try await result("await http('http://127.0.0.1:9/')").hasPrefix("refused"))
+        #expect(try await result("await http('\(here)/big')") == "refused: The reply was over 256 KB")
+        #expect(try await result("await http('\(here)/slow', {timeout: 0.1})") == "refused: No answer in time")
+        #expect(try await result("await http('http://127.0.0.1:9/')") == "refused: Refused the connection")
         let quiet = await PretendServer(), slow = "http('http://127.0.0.1:\(quiet.port)/slow')"
         #expect(try await result("done((await Promise.all([\(slow), \(slow), \(slow), \(slow)])).length + (await Promise.all([\(slow), \(slow)])).length)") == "6")
         #expect(quiet.mostAtOnce == 4)
@@ -196,7 +206,7 @@ final class PretendServer: @unchecked Sendable {
             #expect(try await result("await http('\(address)'); done('LET THROUGH')").hasPrefix("refused"), "\(address)")
         }
         // A server that sends it somewhere else
-        #expect(try await result("await http('http://127.0.0.1:\(port)/to?http://localhost:\(port)/'); done('LET THROUGH')") == "refused: localhost is not in this plugin’s list of hosts")
+        #expect(try await result("await http('http://127.0.0.1:\(port)/to?http://localhost:\(port)/'); done('LET THROUGH')") == "refused: localhost is not one of this plugin's hosts")
         #expect(try await result("done((await http('http://127.0.0.1:\(port)/to?/json')).json().rooms[0])") == "Hall")
         // Allowed to go to both, but a key for one is not given to the other
         let both = #""hosts":["127.0.0.1","localhost"]"#
