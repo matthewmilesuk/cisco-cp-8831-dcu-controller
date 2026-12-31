@@ -3,14 +3,19 @@
 //   key 5            presses a key, and "unplug" and "plug" move its cable
 //   screen           prints what it shows, in hex, but not while a real Wi-Fi password is being typed
 //   health           memory, temperature and so on
+//   lookup NAME      finds its address, which shows whether names work
+//   zones            how many time zones can be found, which should be all of them
 //   networks         how many Wi-Fi networks were found, without naming them
 //   rest             Wi-Fi and hotspot off, and still off after a restart. "wake" undoes it, from the next restart.
 //   update           stores a copy of this version as if it were a new one, and restarts
 //   crash            does, to see that the version before comes back
 //   ask POST /api/login {"password":"…"}     uses the website without a network. It stays logged in.
+#include <arpa/inet.h>
+#include <netdb.h>
 #include <unistd.h>
 
 #include <cstdio>
+#include <ctime>
 #include <memory>
 #include <utility>
 
@@ -25,6 +30,7 @@
 #include "platform.h"
 #include "text.h"
 #include "update.h"
+#include "zones.h"
 
 using namespace softkey;
 
@@ -120,8 +126,23 @@ static void run(void *) {
                 float degrees = 0;
                 if (warmth) temperature_sensor_get_celsius(warmth, &degrees);
                 Json about;
-                app->call([&] { about = app->machine().about(); });
-                printf("health %.1f C %s\n", degrees, about.write().c_str());
+                std::string shown;
+                app->call([&] { about = app->machine().about(); shown = app->clock_text(); });
+                printf("health %.1f C, clock %lld shown as \"%s\" %s\n", degrees, static_cast<long long>(time(nullptr)), shown.c_str(), about.write().c_str());
+            } else if (starts_with(line, "lookup ")) {
+                addrinfo want{}, *found = nullptr;
+                want.ai_family = AF_INET;
+                char text[16] = "";
+                int64_t start = platform::now_ms();
+                int problem = getaddrinfo(line.substr(7).c_str(), nullptr, &want, &found);
+                if (found) inet_ntoa_r(reinterpret_cast<sockaddr_in *>(found->ai_addr)->sin_addr, text, sizeof text);
+                if (found) freeaddrinfo(found);
+                printf("lookup %s in %d ms\n", problem ? ("failed " + std::to_string(problem)).c_str() : text, int(platform::now_ms() - start));
+            } else if (line == "zones") {
+                auto names = zone_names();
+                int found = 0, all = 0;
+                for (auto &name : split(names, '\n')) if (!name.empty()) all++, found += !zone_rule(name).empty();
+                printf("zones %d of %d\n", found, all);
             } else if (line == "networks") {
                 app->call([] { printf("networks %d%s\n", int(app->network().places().size()), app->network().is_scanning() ? " and still looking" : ""); });
             } else if (line == "rest") {

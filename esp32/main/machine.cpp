@@ -64,6 +64,7 @@ void Board::on_event(esp_event_base_t base, int32_t id, void *data) {
         auto address = text_of(static_cast<ip_event_got_ip_t *>(data)->ip_info.ip);
         if (id == IP_EVENT_ETH_GOT_IP) tell([address](Network &network, int64_t now) { network.wired(address, now); });
         else tell([address](Network &network, int64_t now) { network.joined(address, now); });
+        app_->post([this] { start_time(); });       // it waits longer after each try, so don't leave it waiting
     } else if ((base == ETH_EVENT && id == ETHERNET_EVENT_DISCONNECTED) || (base == IP_EVENT && id == IP_EVENT_ETH_LOST_IP)) {
         tell([](Network &network, int64_t now) { network.wired("", now); });
     }
@@ -326,10 +327,39 @@ void Board::set_name(const std::string &name) {
 void Board::set_time_server(const std::string &host) {
     if (host == time_server_) return;
     if (time_started_) esp_netif_sntp_deinit();
+    time_started_ = false;
     time_server_ = host;        // it is used where it is, so it has to stay
-    esp_sntp_config_t config = ESP_NETIF_SNTP_DEFAULT_CONFIG(time_server_.c_str());
-    config.wait_for_sync = false;
-    time_started_ = esp_netif_sntp_init(&config) == ESP_OK;
+    start_time();
+}
+
+static std::atomic<int64_t> time_set{-1};       // when it last was, by the clock that starts at 0
+
+/// Ask for the time now. After that it is asked for every hour.
+void Board::start_time() {
+    esp_err_t error;
+    if (time_started_) {
+        error = esp_netif_sntp_start();
+    } else {
+        esp_sntp_config_t config = ESP_NETIF_SNTP_DEFAULT_CONFIG(time_server_.c_str());
+        config.wait_for_sync = false;
+        config.sync_cb = [](timeval *) { time_set = platform::now_ms(); };
+        error = esp_netif_sntp_init(&config);
+        time_started_ = error == ESP_OK;
+    }
+    if (error != ESP_OK) log(std::string("Can't ask for the time: ") + esp_err_to_name(error));
+}
+
+Json Board::connection() {
+    auto servers = Json::list();
+    for (auto type : {ESP_NETIF_DNS_MAIN, ESP_NETIF_DNS_BACKUP, ESP_NETIF_DNS_FALLBACK}) {
+        esp_netif_dns_info_t one{};
+        if (esp_netif_get_dns_info(nullptr, type, &one) != ESP_OK || ESP_IP_IS_ANY(one.ip)) continue;
+        char text[46];
+        servers.add(esp_ip4addr_ntoa(&one.ip.u_addr.ip4, text, sizeof text));
+    }
+    auto out = Json::object({{"dns", servers}});
+    if (time_set >= 0) out.set("timeAgo", double((platform::now_ms() - time_set) / 1000));
+    return out;
 }
 
 void Board::restart() {
@@ -365,6 +395,8 @@ Json Board::about() {
                              {"freeMemory", double(heap_caps_get_free_size(MALLOC_CAP_SPIRAM))}, {"totalMemory", double(heap_caps_get_total_size(MALLOC_CAP_SPIRAM))},
                              {"freeFast", double(heap_caps_get_free_size(MALLOC_CAP_INTERNAL))}, {"leastFast", double(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL))},
                              {"storage", double(total)}, {"storageUsed", double(used)}, {"seconds", double(platform::now_ms() / 1000)}});
+    auto network = connection();
+    for (auto &[name, value] : network.pairs()) out.set(name, value);
     auto stacks = Json::object();       // how close each thread has come to running out
     for (auto name : {"main", "httpd", "pad", "tiT", "sys_evt", "esp_timer", "wifi"}) if (auto task = xTaskGetHandle(name)) stacks.set(name, int(uxTaskGetStackHighWaterMark(task)));
     out.set("stacks", stacks);

@@ -454,6 +454,8 @@ function settingsView() {
 
         h('h2', {}, 'About'), group(fact('Softkey', all.version), fact('Board', all.about.board ?? ''), all.about.totalMemory ? fact('Memory free', `${size(all.about.freeMemory)} of ${size(all.about.totalMemory)}`) : null,
             all.about.storage ? fact('Storage used', `${size(all.about.storageUsed)} of ${size(all.about.storage)}`) : null, fact('Running for', ago(all.about.seconds ?? 0)),
+            all.about.dns ? fact('DNS server', all.about.dns.join(', ') || h('span', { className: 'warn' }, 'None, so names can’t be looked up')) : null,
+            all.about.dns ? fact('Time last set', all.about.timeAgo == null ? h('span', { className: 'warn' }, 'Not yet') : `${ago(all.about.timeAgo)} ago`) : null,
             h('div', { className: 'row' }, h('span', { className: 'grow' }), h('button', { className: 'button', onclick: async () => { if (await sure('Restart Softkey?', 'It takes a few seconds. You’ll need to log in again.', 'Restart')) { await ask('/api/restart', {}).catch(() => {}); restarting() } } }, 'Restart'))),
         h('p', { className: 'note' }, 'Not connected with or approved by Cisco. The screen’s letters are DejaVu Sans, and plugins run in QuickJS-ng.')]
 }

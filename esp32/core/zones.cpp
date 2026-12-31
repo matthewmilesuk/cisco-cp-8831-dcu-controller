@@ -12,10 +12,12 @@ const char *const MONTHS[] = {"January", "February", "March", "April", "May", "J
 
 namespace {
 
-// Lines of "rule name,name,name"
-constexpr std::string_view ZONES =
+// Lines of "rule name,name,name". It has to be an array: the linker moves plain text about, and gets the address
+// of "the letter before" wrong when it does, so on the board some time zones weren't found.
+constexpr char LINES[] =
 #include "zones.inc"
 ;
+constexpr std::string_view ZONES(LINES, sizeof LINES - 1);
 
 // Days since 1970, and back. From Howard Hinnant's "chrono-Compatible Low-Level Date Algorithms".
 int64_t days_from(int year, int month, int day) {

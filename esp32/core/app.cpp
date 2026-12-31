@@ -15,6 +15,11 @@
 namespace softkey {
 namespace {
 
+std::string ago(int64_t seconds) {
+    auto [n, unit] = seconds < 3600 ? std::pair(seconds / 60, "minute") : seconds < 172800 ? std::pair(seconds / 3600, "hour") : std::pair(seconds / 86400, "day");
+    return std::to_string(n) + " " + unit + (n == 1 ? " ago" : "s ago");
+}
+
 constexpr int64_t SECOND = 1000;
 constexpr int64_t RESTART_AFTER = 60 * SECOND;      // before a stopped plugin is tried again. Doubles each time, up to an hour.
 constexpr int64_t ANSWER_WITHIN = 2500;             // for an alert to count as the answer to a key from any page
@@ -604,6 +609,12 @@ void App::draw_now(Bitmap &out) {
         auto kind = network_.kind();
         auto lines = Json::list({kind == Network::Wired ? "Wired, " + network_.address() : kind == Network::Wireless ? network_.wifi_name() + ", " + network_.address() : "No network",
                                  config_["password"].is(Json::Null) ? "The website has no password yet" : "The website has a password", "Softkey " + version_});
+        if (kind != Network::Offline) {
+            auto connection = machine_.connection();
+            auto &servers = connection["dns"].items();
+            lines.add(servers.empty() ? "No DNS server, so names can't be looked up" : "DNS server " + servers[0].text());
+            lines.add(connection["timeAgo"].is(Json::Number) ? "Time last set " + ago(int64_t(connection["timeAgo"].number())) : "The time hasn't been set yet");
+        }
         return draw(out, Json::object({{"title", name()}, {"detail", clock_text()}, {"lines", lines}}), {"Back", machine_.has_wifi() ? "Wi-Fi" : "", "Password"}, note);
     }
     if (route_.kind == Route::Page) {

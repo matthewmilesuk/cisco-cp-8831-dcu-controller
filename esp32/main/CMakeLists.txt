@@ -14,7 +14,8 @@ endif()
 idf_component_register(SRCS ${srcs} INCLUDE_DIRS ${core} EMBED_FILES ${core}/font.bin
     PRIV_REQUIRES monocypher qrcodegen quickjs littlefs usb esp_wifi esp_eth esp_netif esp_event nvs_flash esp_http_server esp_http_client esp-tls
                   app_update esp_app_format esp_psram esp_timer mbedtls lwip esp_driver_gpio esp_driver_spi esp_driver_uart esp_driver_usb_serial_jtag esp_driver_tsens esp_rom bootloader_support)
-target_compile_options(${COMPONENT_LIB} PRIVATE -Wno-missing-field-initializers -Wno-maybe-uninitialized)
+target_compile_options(${COMPONENT_LIB} PRIVATE -Wno-missing-field-initializers -Wno-maybe-uninitialized
+    -fno-merge-constants)       # see ZONES in zones.cpp
 
 file(GLOB inside ${CMAKE_CURRENT_LIST_DIR}/../web/* ${CMAKE_CURRENT_LIST_DIR}/../plugins/*/* ${CMAKE_CURRENT_LIST_DIR}/../../plugins/optional/home-assistant/plugin.*)
 add_custom_command(OUTPUT ${built_in} COMMAND ${PYTHON} ${CMAKE_CURRENT_LIST_DIR}/../tools/embed.py ${built_in}

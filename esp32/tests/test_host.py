@@ -263,7 +263,7 @@ class WebsiteTest(Running):
         site.press('soft4', 'soft4', 'soft3')           # nothing happens from here
         about, _ = self.pad()
         self.assertTrue(says(about, {'title': 'Softkey', 'detail': f'{datetime.now(zoneinfo.ZoneInfo("Europe/London")):%H:%M}',
-                                     'lines': ['Wired, 192.0.2.10', 'The website has a password', 'Softkey 0.1.0']}, ['Back', 'Wi-Fi', 'Password']))
+                                     'lines': ['Wired, 192.0.2.10', 'The website has a password', 'Softkey 0.1.0', 'DNS server 192.0.2.1', 'Time last set 2 minutes ago']}, ['Back', 'Wi-Fi', 'Password']))
         self.tell('key soft3')
         time.sleep(0.2)
         code = read_digits(self.pad()[0])
