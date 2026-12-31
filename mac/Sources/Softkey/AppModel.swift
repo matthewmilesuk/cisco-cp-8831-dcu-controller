@@ -33,6 +33,7 @@ private struct Saved: Codable {
     var volumeKeys = true
     var muteKey = true
     var refused: Set<String> = []   // plugins that may not have keys from any page
+    var links: [String: String] = [:]   // where plugins came from, if from a link
 
     init() {}
     /// Anything missing keeps its usual value, so settings survive an update
@@ -42,7 +43,7 @@ private struct Saved: Codable {
         try read(.slots, &slots); try read(.off, &off); try read(.on, &on); try read(.settings, &settings)
         try read(.contrast, &contrast); try read(.extraIDs, &extraIDs); try read(.dimAfter, &dimAfter)
         try read(.clock, &clock); try read(.volumeKeys, &volumeKeys); try read(.muteKey, &muteKey)
-        try read(.refused, &refused)
+        try read(.refused, &refused); try read(.links, &links)
     }
 }
 
@@ -306,6 +307,8 @@ final class AppModel {
         save()
     }
 
+    func link(of plugin: Plugin) -> String? { _ = savedVersion; return saved.links[plugin.id] }
+
     /// Whether it may have the keys it wants from any page
     func mayUseKeys(_ plugin: Plugin) -> Bool { _ = savedVersion; return !saved.refused.contains(plugin.id) }
     func setMayUseKeys(_ plugin: Plugin, _ may: Bool) {
@@ -319,11 +322,13 @@ final class AppModel {
     func restart(_ plugin: Plugin) { if isOn(plugin) { plugin.start(settings: settings(for: plugin)) } }
 
     /// Copy a plugin in. Like any that isn't built in, it stays off until you turn it on.
-    func install(from source: URL) throws -> Plugin.ID {
+    func install(from source: URL, link: String? = nil) throws -> Plugin.ID {
         let manifest = try Manifest.load(from: source)
         guard !plugins.contains(where: { $0.id == manifest.id }) else { throw Problem("“\(manifest.name)” is already here. Remove it first.") }
         try FileManager.default.createDirectory(at: Self.pluginFolder, withIntermediateDirectories: true)
         try FileManager.default.copyItem(at: source, to: Self.pluginFolder.appending(path: manifest.id))
+        saved.on.remove(manifest.id)
+        saved.links[manifest.id] = link
         add(Self.pluginFolder.appending(path: manifest.id), isBuiltIn: false)
         save()
         return manifest.id
@@ -340,6 +345,7 @@ final class AppModel {
         saved.settings[plugin.id] = nil
         saved.on.remove(plugin.id)
         saved.refused.remove(plugin.id)
+        saved.links[plugin.id] = nil
         if let file = Plugin.storeFile(for: plugin.id) { try? FileManager.default.removeItem(at: file) }
         save()
     }

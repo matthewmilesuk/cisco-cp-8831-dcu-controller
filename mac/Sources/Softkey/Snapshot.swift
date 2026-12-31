@@ -62,6 +62,19 @@ import SwiftUI
                 model.setMayUseKeys(plugin, false)
                 print(model.mayUseKeys(plugin) ? "FAIL" : "ok  ", "and can be refused it")
             }
+            // What you see before adding one from a link. Nothing is fetched.
+            let waiting = AppModel.folder.appending(path: "found")
+            try? FileManager.default.createDirectory(at: waiting, withIntermediateDirectories: true)
+            try? #"{"id":"rooms","name":"Rooms","summary":"Warmth and lights, room by room","version":"1.2","author":"Someone","symbol":"house","script":"plugin.js","hosts":["api.example.com","setting:address"],"everywhere":["volumeUp","volumeDown"],"pages":[{"id":"p","name":"Rooms"}],"settings":[{"key":"address","label":"Server Address","kind":"text"}],"uses":["Your server, over the network"]}"#.write(to: waiting.appending(path: "plugin.json"), atomically: true, encoding: .utf8)
+            try? "".write(to: waiting.appending(path: "plugin.js"), atomically: true, encoding: .utf8)
+            if let manifest = try? Manifest.load(from: waiting) {
+                let sheet = NSWindow(contentViewController: NSHostingController(rootView: AddFromLink(found: FoundPlugin(manifest: manifest, folder: waiting, source: "https://github.com/someone/plugins/tree/main/rooms")) { _ in }.environment(model)))
+                sheet.isReleasedWhenClosed = false
+                sheet.orderFrontRegardless()
+                try? await Task.sleep(for: .seconds(1.5))
+                capture(sheet, to: folder.appending(path: "link\(ending).png"))
+                sheet.close()
+            } else { print("FAIL no plugin to show") }
             NotificationCenter.default.post(name: settings, object: nil)
             try? await Task.sleep(for: .seconds(2))
             if let other = NSApp.windows.first(where: { $0 !== window && $0.isVisible && $0.styleMask.contains(.titled) }) { capture(other, to: folder.appending(path: "settings\(ending).png")); other.close() } else { print("no settings window") }

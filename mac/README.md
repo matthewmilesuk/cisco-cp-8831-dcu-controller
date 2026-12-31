@@ -12,6 +12,15 @@ Open the `.dmg` and drag Softkey to Applications, or to the Applications folder 
 
 The app isn't signed with an Apple developer account, so macOS blocks it the first time. Open System Settings > Privacy & Security, scroll down and choose Open Anyway. If you'd rather not, build it yourself, which avoids the warning.
 
+## Adding plugins
+Choose Plugins, then the plus button. You can add one from a folder, or from a link to:
+- a `.zip` file on any website, as long as the link starts with `https`
+- a plugin's folder on GitHub, such as `https://github.com/someone/plugins/tree/main/my-plugin`
+
+With a link, you see its name, what it says it uses, where it can connect and where it came from before it's added. Nothing in it runs until you turn it on. Softkey refuses anything over 5 MB to download, and any with links to other files or odd file names. Private GitHub folders don't work, and nor do branches with a `/` in their name.
+
+It isn't updated by itself. To get a newer version, remove it and add it again.
+
 ## Building
 The Command Line Tools are enough (`xcode-select --install`). Xcode also works: open `Package.swift`.
 

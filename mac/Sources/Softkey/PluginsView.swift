@@ -6,6 +6,7 @@ struct PluginsView: View {
     @Environment(AppModel.self) private var model
     @SceneStorage("plugin") private var chosen = ""
     @Local private var choosing = false
+    @Local private var linking = false
     @Local private var removing = false
     @Local private var problem: String?
 
@@ -46,8 +47,14 @@ struct PluginsView: View {
         .toolbar {
             ToolbarItem { Button("Reload", systemImage: "arrow.clockwise") { model.loadPlugins() }.help("Look for plugins again") }
             ToolbarSpacer(.fixed)
-            ToolbarItem { Button("Add Plugin", systemImage: "plus") { choosing = true }.help("Add a plugin from a folder") }
+            ToolbarItem {
+                Menu("Add Plugin", systemImage: "plus") {
+                    Button("From a Folder…") { choosing = true }
+                    Button("From a Link…") { linking = true }
+                }.help("Add a plugin")
+            }
         }
+        .sheet(isPresented: $linking) { AddFromLink { chosen = $0 } }
         .fileImporter(isPresented: $choosing, allowedContentTypes: [.folder]) { result in
             do {
                 let folder = try result.get()
@@ -85,6 +92,7 @@ struct PluginsView: View {
             }
             PluginSettings(plugin: plugin, title: "Settings")
             PluginAccess(manifest: plugin.manifest)
+            if let link = model.link(of: plugin) { Section { LabeledContent("Came From") { Text(link).textSelection(.enabled) } } }
             if !plugin.log.isEmpty {
                 Section("Messages") { Text(plugin.log.suffix(12).joined(separator: "\n")).font(.system(.callout, design: .monospaced)).textSelection(.enabled) }
             }
