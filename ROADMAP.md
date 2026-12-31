@@ -36,7 +36,7 @@ V01, V02 and V03 units are on their way. For each one:
 - [ ] Settings from another computer, without editing a file
 
 ## Next: more for the Mac app
-- [ ] Downloads on the releases page
+- [ ] Downloads on the releases page, once it has been tested with a real dial pad
 - [ ] Better mute for calls
 - [x] Confirm steps, as on Linux
 - [x] The Home Assistant plugin, tested with a pretend one so far
