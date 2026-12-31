@@ -472,6 +472,10 @@ class PackageTest(unittest.TestCase):
                              ('linux/config.example.toml', 'etc/softkey/config.toml'), ('linux/softkey.py', 'opt/softkey/linux/softkey.py'),
                              ('cisco_8831_dcu.py', 'opt/softkey/cisco_8831_dcu.py'), ('plugins/basics/clock/plugin.sh', 'opt/softkey/plugins/basics/clock/plugin.sh')):
             self.assertEqual((HERE.parent / ours).read_bytes(), (self.root / theirs).read_bytes(), theirs)
+        # Every file the program is made of, so a new one is not forgotten
+        for ours in (HERE.parent / 'linux').iterdir():
+            if ours.suffix in ('.py', '.js'):
+                self.assertEqual(ours.read_bytes(), (self.root / 'opt/softkey/linux' / ours.name).read_bytes(), ours.name)
         self.assertNotIn('__pycache__', self.listing)
         for line in self.listing.splitlines():
             self.assertIn(' root/root ', line)

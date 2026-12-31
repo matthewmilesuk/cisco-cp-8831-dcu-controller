@@ -19,7 +19,7 @@ app=$root/opt/softkey
 doc=$root/usr/share/doc/softkey
 mkdir -p "$app/linux" "$root/etc/softkey/plugins" "$root/etc/udev/rules.d" "$root/etc/systemd/system" "$doc" "$root/DEBIAN" "$out"
 
-cp "$here"/linux/*.py "$here/linux/README.md" "$here/linux/config.example.toml" "$app/linux/"
+cp "$here"/linux/*.py "$here/linux/javascript.js" "$here/linux/README.md" "$here/linux/config.example.toml" "$app/linux/"
 cp -R "$here/plugins" "$here/cisco_8831_dcu.py" "$here/LICENSE" "$app/"
 find "$app" -name __pycache__ -prune -exec rm -rf {} +
 cp "$here/linux/config.example.toml" "$root/etc/softkey/config.toml"

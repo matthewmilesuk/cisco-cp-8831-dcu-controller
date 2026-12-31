@@ -5,6 +5,7 @@ Maintainer: Softkey <noreply@example.com>
 Installed-Size: @SIZE@
 Depends: systemd, adduser, procps, python3 (>= 3.11), python3-pil, python3-usb, fonts-dejavu-extra, iproute2, iputils-ping, netcat-openbsd, curl
 Recommends: udev
+Suggests: nodejs
 Section: utils
 Priority: optional
 Homepage: https://github.com/matthewmilesuk/cisco-cp-8831-dcu-controller
