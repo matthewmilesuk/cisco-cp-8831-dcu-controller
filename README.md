@@ -34,6 +34,19 @@ SUBSYSTEM=="usb", ATTRS{idVendor}=="1cbe", ATTRS{idProduct}=="0009", MODE="0666"
 SUBSYSTEM=="usb", ATTRS{idVendor}=="1cbe", ATTRS{idProduct}=="00ff", MODE="0660"
 ```
 
+## Trying it without the hardware
+`simulator.py` stands in for the USB device and draws the screen to an image. It needs `pyusb` and `Pillow`, but no DCU. Your program does not need to change:
+
+```
+python3 simulator.py example/system_info.py --keys "down down" --seconds 2 --save shot.png
+```
+
+The picture is updated as the screen changes, so you can leave it open in a viewer that reloads. Leave out `--seconds` to keep running until Ctrl+C. It can also be used from Python, see the top of the file.
+
+It follows the notes in `protocol/`, so it cannot show real USB timing, what contrast looks like, or anything not yet written down.
+
+Tests: `python3 -m unittest discover tests`
+
 ## Terminology
 | Term | Description |
 | :--- | :--- |
