@@ -13,6 +13,7 @@ Where Softkey is going, roughly in order. There are no dates, as this is a spare
 - [x] Linux: a home page with the machine's name, address and health, with no setup
 - [x] Mac: plugins written in JavaScript, which can only connect to the places they list
 - [x] Mac: adding a plugin from a link, as well as a folder
+- [x] Mac: a code to type before anything disruptive
 
 ## Now: real hardware
 V01, V02 and V03 units are on their way. For each one:

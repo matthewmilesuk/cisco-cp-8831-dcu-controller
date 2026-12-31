@@ -14,12 +14,13 @@ final class Connections: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private var session: URLSession!
     private var fetches: [Int: Fetch] = [:]
     private var running = 0
-    private var waiting: [() -> Void] = []
-    var isBusy: Bool { running > 0 || !waiting.isEmpty }
+    private let onTooMany: () -> Void
+    var isBusy: Bool { running > 0 }
 
-    private struct Fetch { var data = Data(); var refusal: String?; let headers: [String]; let done: Done }
+    private struct Fetch { var data = Data(); var refusal: String?; var headers: [String: String]; let done: Done }
 
-    init(hosts: [String], settings: [String: String], queue: DispatchQueue) {
+    init(hosts: [String], settings: [String: String], queue: DispatchQueue, onTooMany: @escaping () -> Void) {
+        self.onTooMany = onTooMany
         allowed = Set(hosts.compactMap { Self.host(in: $0.hasPrefix("setting:") ? settings[String($0.dropFirst(8))] ?? "" : $0) })
         self.queue = queue
         super.init()
@@ -52,25 +53,25 @@ final class Connections: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         return host.isEmpty ? nil : host
     }
 
+    private func origin(_ url: URL?) -> [String?] {
+        let scheme = url?.scheme?.lowercased()
+        return [scheme, url.flatMap(Self.host(of:)), String(url?.port ?? (scheme == "https" ? 443 : 80))]
+    }
+
     private func refusal(for url: URL?) -> String? {
         guard let url, ["http", "https"].contains(url.scheme?.lowercased()), let host = Self.host(of: url) else { return "That is not a web address" }
         return allowed.contains(host) ? nil : "\(host) is not in this plugin’s list of hosts"
     }
 
-    /// Run it when fewer than four others are
-    private func take(_ done: @escaping Done, _ work: @escaping (@escaping Done) -> Void) {
-        guard waiting.count < 100 else { return later { done(.failure(Refusal("Too many requests are waiting"))) } }
-        waiting.append { [self] in
-            running += 1
-            work { [self] result in
-                running -= 1
-                next()
-                done(result)
-            }
+    /// Counts it as one of the four, from the moment it is asked for
+    private func counted(_ done: @escaping Done) -> Done {
+        running += 1
+        if running > Self.atOnce { onTooMany() }
+        return { [self] result in
+            running -= 1
+            done(result)
         }
-        later { [self] in next() }
     }
-    private func next() { if running < Self.atOnce, !waiting.isEmpty { waiting.removeFirst()() } }
     private func later(_ work: @escaping () -> Void) { queue.async(execute: work) }      // never while the script is running
 
     // MARK: http
@@ -78,6 +79,7 @@ final class Connections: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private struct Options: Decodable { var method: String; var headers: [String: String]; var body: String?; var timeout: Double }
 
     func http(_ address: String, options: String, done: @escaping Done) {
+        let done = counted(done)
         let url = URL(string: address)
         if let refusal = refusal(for: url) { return later { done(.failure(Refusal(refusal))) } }
         guard let url, let options = try? JSONDecoder().decode(Options.self, from: Data(options.utf8)),
@@ -88,12 +90,10 @@ final class Connections: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         for (name, value) in options.headers where name.lowercased() != "host" { request.setValue(value, forHTTPHeaderField: name) }
         let seconds = min(max(options.timeout, 0.1), 60)
         request.timeoutInterval = seconds
-        take(done) { [self] done in
-            let task = session.dataTask(with: request)
-            fetches[task.taskIdentifier] = Fetch(headers: Array(options.headers.keys), done: done)
-            task.resume()
-            queue.asyncAfter(deadline: .now() + seconds) { [self] in stop(task, "It took too long") }
-        }
+        let task = session.dataTask(with: request)
+        fetches[task.taskIdentifier] = Fetch(headers: options.headers.filter { $0.key.lowercased() != "host" }, done: done)
+        task.resume()
+        queue.asyncAfter(deadline: .now() + seconds) { [self] in stop(task, "It took too long") }
     }
 
     private func stop(_ task: URLSessionTask, _ why: String) {
@@ -111,8 +111,14 @@ final class Connections: NSObject, URLSessionDataDelegate, @unchecked Sendable {
             return stop(task, refusal)
         }
         var request = newRequest
-        // A key meant for one place must not go to another
-        if from.flatMap(Self.host(of:)) != to.flatMap(Self.host(of:)) || from?.port != to?.port { fetches[task.taskIdentifier]?.headers.forEach { request.setValue(nil, forHTTPHeaderField: $0) } }
+        // A key is only for the place it was meant for, and stays dropped if it is sent back
+        let secret = ["authorization", "cookie", "x-api-key"]
+        var headers = fetches[task.taskIdentifier]?.headers ?? [:]
+        if origin(from) != origin(to) { headers = headers.filter { !secret.contains($0.key.lowercased()) } }
+        fetches[task.taskIdentifier]?.headers = headers
+        for name in secret { request.setValue(nil, forHTTPHeaderField: name) }
+        let hasBody = request.httpMethod == task.originalRequest?.httpMethod     // a POST can become a GET, without its body
+        for (name, value) in headers where hasBody || name.lowercased() != "content-type" { request.setValue(value, forHTTPHeaderField: name) }
         completionHandler(request)
     }
 
@@ -138,42 +144,40 @@ final class Connections: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     }
 
     func connect(_ name: String, port: Double, seconds: Double, done: @escaping Done) {
+        let done = counted(done)
         guard case .success(let host) = checked(name) else { return later { [self] in if case .failure(let why) = checked(name) { done(.failure(why)) } } }
         guard port.isFinite, port >= 1, port <= 65535, let port = NWEndpoint.Port(rawValue: UInt16(port)) else { return later { done(.failure(Refusal("The port must be 1 to 65535"))) } }
-        take(done) { [self] done in
-            let connection = NWConnection(host: NWEndpoint.Host(host), port: port, using: .tcp)
-            var finished = false
-            func finish(_ worked: Bool) {
-                guard !finished else { return }
-                finished = true
-                connection.cancel()
-                done(.success([worked]))
-            }
-            connection.stateUpdateHandler = { state in
-                switch state {
-                case .ready: finish(true)
-                case .failed, .waiting: finish(false)
-                default: break
-                }
-            }
-            connection.start(queue: queue)
-            queue.asyncAfter(deadline: .now() + min(max(seconds, 0.1), 60)) { finish(false) }
+        let connection = NWConnection(host: NWEndpoint.Host(host), port: port, using: .tcp)
+        var finished = false
+        func finish(_ worked: Bool) {
+            guard !finished else { return }
+            finished = true
+            connection.cancel()
+            done(.success([worked]))
         }
+        connection.stateUpdateHandler = { state in
+            switch state {
+            case .ready: finish(true)
+            case .failed, .waiting: finish(false)
+            default: break
+            }
+        }
+        connection.start(queue: queue)
+        queue.asyncAfter(deadline: .now() + min(max(seconds, 0.1), 60)) { finish(false) }
     }
 
     func ping(_ name: String, seconds: Double, done: @escaping Done) {
+        let done = counted(done)
         guard case .success(let host) = checked(name) else { return later { [self] in if case .failure(let why) = checked(name) { done(.failure(why)) } } }
-        take(done) { [self] done in
-            // The Mac's own ping, as an ordinary app can't easily send one
-            let process = Process()
-            process.executableURL = URL(filePath: host.contains(":") ? "/sbin/ping6" : "/sbin/ping")
-            process.arguments = ["-c", "1", host]
-            process.standardInput = FileHandle.nullDevice
-            process.standardOutput = FileHandle.nullDevice
-            process.standardError = FileHandle.nullDevice
-            process.terminationHandler = { [self] ended in later { done(.success([ended.terminationStatus == 0 && ended.terminationReason == .exit])) } }
-            do { try process.run() } catch { return later { done(.failure(Refusal("ping could not be started"))) } }
-            queue.asyncAfter(deadline: .now() + min(max(seconds, 0.1), 60)) { if process.isRunning { process.terminate() } }
-        }
+        // The Mac's own ping, as an ordinary app can't easily send one
+        let process = Process()
+        process.executableURL = URL(filePath: host.contains(":") ? "/sbin/ping6" : "/sbin/ping")
+        process.arguments = ["-c", "1", host]
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        process.terminationHandler = { [self] ended in later { done(.success([ended.terminationStatus == 0 && ended.terminationReason == .exit])) } }
+        do { try process.run() } catch { return later { done(.failure(Refusal("ping could not be started"))) } }
+        queue.asyncAfter(deadline: .now() + min(max(seconds, 0.1), 60)) { if process.isRunning { process.terminate() } }
     }
 }

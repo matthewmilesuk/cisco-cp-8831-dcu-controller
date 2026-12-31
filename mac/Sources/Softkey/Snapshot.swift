@@ -48,8 +48,8 @@ import SwiftUI
             // A made-up track, as opening Music here would be rude
             let sample = AppModel.pluginFolder.appending(path: "sample")
             try? FileManager.default.createDirectory(at: sample, withIntermediateDirectories: true)
-            try? #"{"id":"sample","name":"Sample","summary":"","version":"1","script":"plugin.js","hosts":["127.0.0.1"],"everywhere":["mute"],"pages":[{"id":"p","name":"Now Playing"}]}"#.write(to: sample.appending(path: "plugin.json"), atomically: true, encoding: .utf8)
-            try? #"on('refresh', page => show(page, {title: 'Now Playing', detail: 'Music', big: 'Copper Kettle', lines: ['The Pretend Trio', '1:23 of 4:05'], keys: ['Previous', 'Pause', 'Next']})); on('key', (key, page) => { if (page === null) alert(key) })"#.write(to: sample.appending(path: "plugin.js"), atomically: true, encoding: .utf8)
+            try? #"{"id":"sample","name":"Sample","summary":"","version":"1","script":"plugin.js","hosts":["127.0.0.1"],"everywhere":["mute","volumeUp"],"pages":[{"id":"p","name":"Now Playing"}]}"#.write(to: sample.appending(path: "plugin.json"), atomically: true, encoding: .utf8)
+            try? #"on('refresh', page => show(page, {title: 'Now Playing', detail: 'Music', big: 'Copper Kettle', lines: ['The Pretend Trio', '1:23 of 4:05'], keys: ['Previous', 'Pause', 'Next'], confirm: {9: 'Restart nginx?'}})); on('key', (key, page, {confirmed}) => { const text = page === null ? key : key + confirmed; log(text); alert(text) })"#.write(to: sample.appending(path: "plugin.js"), atomically: true, encoding: .utf8)
             model.loadPlugins()
             if let plugin = model.plugins.first(where: { $0.id == "sample" }) {
                 model.setOn(plugin, true)
@@ -58,7 +58,19 @@ import SwiftUI
                 capture(window, to: folder.appending(path: "music\(ending).png"))
                 let wasMuted = model.sound.isMicMuted
                 model.pad.press(.mute); try? await Task.sleep(for: .milliseconds(400))
-                print(plugin.alert == "mute" && model.sound.isMicMuted == wasMuted ? "ok  " : "FAIL", "a script can have the mute key from any page")
+                model.go(.page(PageID("sample", "p"))); await pressAll(model, [.nine])
+                let asking = model.question != nil && plugin.log.last == "mute"
+                let page = model.plugin(of: PageID("sample", "p"))?.pages["p"].map { PageRenderer.draw($0, softKeys: ["Back"] + ($0.keys ?? [])) }
+                let glass = (model.pad.connection as? SimulatedDCU)?.current.glass
+                print(glass != nil && glass != page && glass == model.pad.look.screen ? "ok  " : "FAIL", "the question is on the glass")
+                try? await Task.sleep(for: .seconds(1.5))
+                capture(window, to: folder.appending(path: "confirm\(ending).png"))
+                await pressAll(model, (model.question?.code ?? "").compactMap { Key(rawValue: String($0)) })
+                print(asking && model.question == nil && plugin.log.last == "9true" ? "ok  " : "FAIL", "a key to confirm needs its code")
+                await pressAll(model, [.nine, .two, .volumeUp, .ok])
+                print(model.question == nil && model.route == .home && plugin.log.last == "9true" ? "ok  " : "FAIL", "Home drops the question")
+                model.pad.press(.mute); try? await Task.sleep(for: .milliseconds(400))
+                print(plugin.log.last == "mute" && plugin.alert == nil && model.sound.isMicMuted == wasMuted ? "ok  " : "FAIL", "a script can have the mute key from any page")
                 model.setMayUseKeys(plugin, false)
                 print(model.mayUseKeys(plugin) ? "FAIL" : "ok  ", "and can be refused it")
             }
@@ -94,6 +106,10 @@ import SwiftUI
             try? FileManager.default.removeItem(at: AppModel.folder)
             exit(0)
         }
+    }
+
+    private static func pressAll(_ model: AppModel, _ keys: [Key]) async {
+        for key in keys { model.pad.press(key); try? await Task.sleep(for: .milliseconds(300)) }
     }
 
     /// Goes through what a person would do, on the pretend unit

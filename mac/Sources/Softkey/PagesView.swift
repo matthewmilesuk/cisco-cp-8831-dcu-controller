@@ -130,9 +130,9 @@ struct PluginSettings: View {
 }
 
 extension Manifest {
-    /// "Volume up and Mute", or nil if it only wants keys on its own pages
+    /// "Volume Up and Mute", or nil if it only wants keys on its own pages
     var everywhereKeys: String? {
-        let keys = Key.allCases.filter(wants).map(\.name)
+        let keys = Key.allCases.filter(wants).map(\.name.capitalized)
         return keys.isEmpty ? nil : keys.formatted(.list(type: .and))
     }
 }

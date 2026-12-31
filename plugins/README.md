@@ -43,7 +43,7 @@ Put `"script": "plugin.js"` in `plugin.json` instead of `run`, and list where it
 "everywhere": ["mute"]
 ```
 - `hosts` are the only places the script can reach. `setting:address` means whatever host is in the setting called `address`. A web page that sends it anywhere else is not followed. Leave `hosts` out if it doesn't connect to anything.
-- `everywhere` is for keys it wants from any page. It can only be `volumeUp`, `volumeDown` and `mute`. The person can say no in its settings. If they don't, the key goes to the plugin instead of changing the computer's own volume or microphone.
+- `everywhere` is for keys it wants from any page. It can only be `volumeUp`, `volumeDown` and `mute`. The person can say no in its settings. If they don't, the key goes to the plugin instead of changing the computer's own volume or microphone. An `alert` within 2 seconds of one shows over any page for a moment, then goes, so use it to say what the key did. To take the keys only once a setting is filled in, use `{ "keys": ["mute"], "needs": "player" }`.
 
 ```js
 on('refresh', async page => {
@@ -62,18 +62,18 @@ The script runs once at the start, then waits. It has ordinary JavaScript and th
 | `alert(text, { sound: true })` | Something they should know now. `alert('')` when it's over. |
 | `home()`, `log(text)` | Go to the home page, or write to Messages in the app |
 | `on('refresh', (page, { hours }) => …)` | It wants that page now. `hours` is `'24'` or `'12'`. |
-| `on('key', (key, page) => …)` | A key was pressed. `page` is `null` for one from `everywhere`. |
+| `on('key', (key, page, { confirmed }) => …)` | A key was pressed. `page` is `null` for one from `everywhere`. `confirmed` is `true` only when Softkey asked first and the person typed the code. Don't do anything disruptive without it. |
 | `on('stop', () => …)` | Time to finish. You have a second. |
 | `await http(url, { method, headers, body, timeout })` | Gives `{ status, headers, text, json() }`. Header names are in small letters. It fails if there is no reply. `timeout` is in seconds, usually 10 and at most 60. |
 | `await connect(host, port, seconds)` | `true` if something answers there |
 | `await ping(host, seconds)` | `true` if it answers a ping |
 | `every(seconds, fn)`, `after(seconds, fn)` | Do something again and again, or once. Both give an id for `cancel(id)`. |
-| `time('Europe/London')` | `{ hour, minute, second, day, date, month, year, weekday }`, or `null` if there's no such place. Leave the place out for local time. `day` is `'Thursday'`, `date` is 1 to 31 and `weekday` is 0 for Sunday to 6. |
-| `store.get(key)`, `store.set(key, text)` | Small values kept after a restart: up to 32, of 4 KB each. `null` if there isn't one. They aren't encrypted, so keep passwords in a `secret` setting. |
+| `time('Europe/London')` | `{ hour, minute, second, day, date, month, year, weekday }`, or `null` if there's no such place. Leave the place out for local time. `day` is a number, `date` is `'2026-12-31'` and `weekday` is `'Thursday'`. |
+| `store.get(key)`, `store.set(key, text)` | Small values kept after a restart: up to 32, of 4,000 characters each. `null` if there isn't one. They aren't encrypted, so keep passwords in a `secret` setting. |
 
-`await` only works inside an `async` function.
+`await` only works inside an `async` function. `import`, `eval` and `new Function` aren't there, as a plugin is one file. If a website sends `http` on to another address, any `Authorization`, `Cookie` or `X-Api-Key` header is left behind, and it won't go from `https` to `http`.
 
-**Limits:** 64 KB of script, 2 seconds without a break, 1 MB of memory, 256 KB for each reply and 4 requests at once. A reply that is too big fails, and extra requests wait their turn. Going over the others stops the plugin, and nothing else. A Mac allows about 64 MB of memory, because its engine is bigger, but keep under 1 MB if you want it to work on small boards.
+**Limits:** 64 KB of script, 2 seconds without a break, 1 MB of memory, 256 KB for each reply and 4 requests at once. `connect` and `ping` count as requests. A reply that is too big only fails that request. Going over any of the others stops the plugin, and nothing else. A Mac allows about 64 MB of memory, because its engine is bigger, but keep under 1 MB if you want it to work on small boards.
 
 The rest of this page is for programs, apart from [Page content](#page-content).
 

@@ -166,12 +166,14 @@ final class AppModel {
     func setLocked(_ locked: Bool) {
         isLocked = locked
         overlay = nil
+        question = nil
         wake()
         redraw()
     }
 
     func setAsleep(_ asleep: Bool) {
         isAsleep = asleep
+        question = nil
         wake()
         redraw()
         // It must go now. Afterwards, send it all again, as the unit may have lost its power.
@@ -260,6 +262,7 @@ final class AppModel {
         plugins.forEach { $0.stop() }
         plugins = []
         problems = []
+        question = nil
         let own = Bundle.main.resourceURL?.appending(path: "Plugins")
         let extras = Bundle.main.resourceURL?.appending(path: "Extras")
         for (folder, isBuiltIn) in [(own, true), (extras, false), (Self.pluginFolder, false)] {
@@ -273,8 +276,16 @@ final class AppModel {
         do {
             let plugin = try Plugin(folder: folder, isBuiltIn: isBuiltIn)
             guard !plugins.contains(where: { $0.id == plugin.id }) else { return problems.append("\(folder.lastPathComponent): another plugin already uses this id") }
-            plugin.onUpdate = { [weak self, id = plugin.id] page in if self?.route == .page(PageID(id, page)) { self?.redraw() } }
-            plugin.onAlert = { [weak self] sound in
+            plugin.onUpdate = { [weak self, id = plugin.id] page in
+                guard let self, route == .page(PageID(id, page)) else { return }
+                if question != nil { checkQuestion() } else { redraw() }
+            }
+            plugin.onAlert = { [weak self, weak plugin] sound in
+                if let self, let plugin, let text = plugin.alert, let answering, answering.plugin === plugin, Date() < answering.until {
+                    // What the key did, such as the new volume. Shown over any page for a moment, then gone.
+                    plugin.clearAlert()
+                    return flash(PageContent(title: plugin.manifest.name, big: text))
+                }
                 self?.wake()
                 if sound { NSSound(named: "Glass")?.play() }
                 self?.redraw()
@@ -304,6 +315,7 @@ final class AppModel {
             if plugin.isBuiltIn { saved.off.insert(plugin.id) }
         }
         if on { plugin.start(settings: settings(for: plugin)) } else { plugin.stop() }
+        checkQuestion()
         save()
     }
 
@@ -316,10 +328,19 @@ final class AppModel {
         save()
     }
     private func wanting(_ key: Key) -> Plugin? {
-        plugins.first { $0.status == .running && $0.manifest.wants(key) && mayUseKeys($0) }
+        plugins.first { plugin in
+            guard plugin.status == .running, plugin.manifest.wants(key), mayUseKeys(plugin) else { return false }
+            guard let needs = plugin.manifest.everywhere?.needs, let setting = plugin.manifest.settings?.first(where: { $0.key == needs }) else { return true }
+            return !self.setting(setting, of: plugin).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
     }
+    /// Who last had a key from any page, and until when an alert is its answer
+    @ObservationIgnored private var answering: (plugin: Plugin, until: Date)?
 
-    func restart(_ plugin: Plugin) { if isOn(plugin) { plugin.start(settings: settings(for: plugin)) } }
+    func restart(_ plugin: Plugin) {
+        if isOn(plugin) { plugin.start(settings: settings(for: plugin)) }
+        checkQuestion()
+    }
 
     /// Copy a plugin in. Like any that isn't built in, it stays off until you turn it on.
     func install(from source: URL, link: String? = nil) throws -> Plugin.ID {
@@ -383,6 +404,7 @@ final class AppModel {
     func go(_ new: Route) {
         wake()
         overlay = nil
+        question = nil
         route = new
         testPattern = nil
         picture = nil
@@ -392,7 +414,12 @@ final class AppModel {
 
     private func pressed(_ key: Key) {
         // Volume and mute work straight away, even in the dark or while the Mac is locked
-        if let plugin = wanting(key) { wake(); return plugin.press(key.rawValue, on: nil) }
+        if let plugin = wanting(key) {
+            wake()
+            guard question?.plugin !== plugin else { return }
+            answering = (plugin, Date().addingTimeInterval(2))
+            return plugin.press(key.rawValue, on: nil)
+        }
         if key == .mute, muteKey { wake(); return toggleMic() }
         if key == .volumeUp || key == .volumeDown, volumeKeys { wake(); return turn(key) }
         guard !isAsleep, !isLocked else { return }
@@ -400,17 +427,34 @@ final class AppModel {
         wake()
         if wasDark { return }           // the first press only lights it, so nothing is pressed blind
         if key == .ok { return go(.home) }
+        if question != nil {
+            question?.answer(key)
+            return checkQuestion()
+        }
         switch route {
         case .home:
             if key == .soft4 { go(.more) } else if let i = key.softIndex, let page = page(on: .soft(i)) { go(.page(page)) }
         case .more:
             if key == .soft1 { go(.home) } else if let n = key.digit, n > 0, let page = page(on: .number(n)) { go(.page(page)) }
         case .page(let page):
-            if key == .soft1 { go(.home) } else { plugin(of: page)?.press(key.rawValue, on: page.page) }
+            if key == .soft1 { return go(.home) }
+            guard let plugin = plugin(of: page) else { return }
+            question = Question(plugin: plugin, page: page.page, key: key.rawValue)
+            if question == nil { plugin.press(key.rawValue, on: page.page) } else { redraw() }
         }
     }
 
+    /// A key waiting for its code to be typed
+    @ObservationIgnored private(set) var question: Question?
+    private func checkQuestion() {
+        guard question != nil else { return }
+        question?.check()
+        if question?.state == .over { question = nil }
+        redraw()
+    }
+
     private func tick() {
+        checkQuestion()
         if case .page(let page) = route, let every = plugin(of: page)?.manifest.pages.first(where: { $0.id == page.page })?.refresh,
            Date().timeIntervalSince(refreshed[page] ?? .distantPast) >= max(every, 1) - 0.2 { refresh(page) }
         let wasMuted = sound.isMicMuted
@@ -432,7 +476,7 @@ final class AppModel {
     private func redraw() {
         pad.look.screen = if isAsleep { Bitmap() }
             else if isLocked { PageRenderer.home(time: time, date: date, note: nil, alert: false, softKeys: []) }
-            else { overlay ?? picture ?? testPattern?.bitmap ?? bitmap(for: route) }
+            else { overlay ?? question?.picture() ?? picture ?? testPattern?.bitmap ?? bitmap(for: route) }
     }
 
     /// What needs saying on the home page, most urgent first

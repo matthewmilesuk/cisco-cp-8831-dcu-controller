@@ -26,7 +26,20 @@ public struct Manifest: Codable, Equatable, Sendable {
     public var run: [String]?           // the command, run from the plugin's own folder
     public var script: String?          // or JavaScript, which Softkey runs itself
     public var hosts: [String]?         // for a script: the only places it may connect to
-    public var everywhere: [String]?    // for a script: keys it wants from any page
+    public var everywhere: Everywhere?  // for a script: keys it wants from any page
+
+    /// A list of keys, or `{"keys": […], "needs": "player"}` to want them only once that setting is filled in
+    public struct Everywhere: Codable, Equatable, Sendable {
+        public var keys: [String]
+        public var needs: String?
+        private enum CodingKeys: CodingKey { case keys, needs }
+        public init(from decoder: any Decoder) throws {
+            if let list = try? decoder.singleValueContainer().decode([String].self) { keys = list; return }
+            let parts = try decoder.container(keyedBy: CodingKeys.self)
+            keys = try parts.decode([String].self, forKey: .keys)
+            needs = try parts.decodeIfPresent(String.self, forKey: .needs)
+        }
+    }
     public var pages: [Page]
     public var settings: [Setting]?
     public var uses: [String]?          // in plain words, what it needs access to
@@ -44,7 +57,7 @@ public struct Manifest: Codable, Equatable, Sendable {
     }
 
     /// Whether it asks for this key from any page, not only its own
-    public func wants(_ key: Key) -> Bool { script != nil && everywhere?.contains(key.rawValue) == true }
+    public func wants(_ key: Key) -> Bool { script != nil && everywhere?.keys.contains(key.rawValue) == true }
 
     /// The hosts it may connect to, in words. Nil for a program, which can't be held to a list.
     public var places: [String]? {
@@ -65,7 +78,8 @@ public struct Manifest: Codable, Equatable, Sendable {
             let fine = host.hasPrefix("setting:") ? settings?.contains { "setting:\($0.key)" == host } == true : host.wholeMatch(of: #/[A-Za-z0-9][A-Za-z0-9._-]*/#) != nil
             guard fine else { throw PlainError("“\(host)” is not a host. Use a plain name such as api.example.com, or setting: and the key of a setting.") }
         }
-        guard Set(everywhere ?? []).isSubset(of: ["volumeUp", "volumeDown", "mute"]) else { throw PlainError("Only volumeUp, volumeDown and mute can be used from any page.") }
+        guard Set(everywhere?.keys ?? []).isSubset(of: ["volumeUp", "volumeDown", "mute"]) else { throw PlainError("Only volumeUp, volumeDown and mute can be used from any page.") }
+        if let needs = everywhere?.needs, settings?.contains(where: { $0.key == needs }) != true { throw PlainError("The keys for every page need “\(needs)”, but there is no such setting.") }
     }
 }
 
@@ -97,6 +111,8 @@ public final class Plugin: Identifiable {
     @ObservationIgnored private var process: Process?
     @ObservationIgnored private var input: FileHandle?
     @ObservationIgnored private var generation = 0
+    /// Changes each time it is started or stopped
+    public var run: Int { generation }
 
     public init(folder: URL, isBuiltIn: Bool) throws {
         self.folder = folder
@@ -164,6 +180,7 @@ public final class Plugin: Identifiable {
             case 10: return "It ran too long without a break"
             case 11: return "It used too much memory"
             case 12: return "Its script has a mistake"
+            case 13: return "It asked for too much at once"
             default: break
             }
         }
@@ -188,7 +205,12 @@ public final class Plugin: Identifiable {
     public var hours = "24"
     public func refresh(_ page: String) { send(["type": "refresh", "page": page, "hours": hours]) }
     /// The page is nil for a key it asked to have from everywhere
-    public func press(_ key: String, on page: String?) { send(["type": "key", "page": page ?? NSNull(), "key": key]) }
+    /// `confirmed` only once the person has typed the code
+    public func press(_ key: String, on page: String?, confirmed: Bool = false) {
+        var message: [String: Any] = ["type": "key", "page": page ?? NSNull(), "key": key]
+        if confirmed { message["confirmed"] = true }
+        send(message)
+    }
 
     private func send(_ message: [String: Any]) {
         guard let input, var data = try? JSONSerialization.data(withJSONObject: message) else { return }
@@ -229,6 +251,9 @@ public final class Plugin: Identifiable {
         default: note("Unknown message type: \(message.type)")
         }
     }
+
+    /// The alert has been seen
+    public func clearAlert() { alert = nil }
 
     private func note(_ text: String) {
         log.append(text)

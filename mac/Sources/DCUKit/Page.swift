@@ -16,6 +16,27 @@ public struct PageContent: Codable, Equatable, Sendable {
         public var state: State?
         public init(text: String, state: State? = nil) { self.text = text; self.state = state }
     }
+    /// Keys to ask about before the plugin gets them, with the question for each
+    public struct Confirm: Codable, Equatable, Sendable {
+        var questions: [String: String]?    // nil: it made no sense, so ask about every key
+        public init(_ questions: [String: String]) { self.questions = questions }
+
+        private struct Text: Decodable {
+            var text = ""
+            init(from decoder: any Decoder) throws { text = (try? decoder.singleValueContainer().decode(String.self)) ?? "" }
+        }
+        public init(from decoder: any Decoder) throws { questions = (try? decoder.singleValueContainer().decode([String: Text].self))?.mapValues(\.text) }
+        public func encode(to encoder: any Encoder) throws {
+            var container = encoder.singleValueContainer()
+            try container.encode(questions)
+        }
+
+        func question(for key: String) -> String? {
+            if let questions, questions[key] == nil { return nil }
+            let text = questions?[key]?.split(whereSeparator: \.isWhitespace).joined(separator: " ") ?? ""
+            return text.isEmpty ? "Are you sure?" : text
+        }
+    }
     public var title: String?       // top left
     public var detail: String?      // top right
     public var big: String?         // the one thing people look for
@@ -23,10 +44,12 @@ public struct PageContent: Codable, Equatable, Sendable {
     public var bars: [Bar]?         // up to 3
     public var tiles: [Tile]?       // up to 9, laid out like the number keys
     public var keys: [String]?      // soft keys 2 to 4. The first is always Back.
+    public var confirm: Confirm?
     public var image: String?       // or draw it yourself: 8100 bytes of pixels, base64
 
     public init(title: String? = nil, detail: String? = nil, big: String? = nil, lines: [String]? = nil,
-                bars: [Bar]? = nil, tiles: [Tile]? = nil, keys: [String]? = nil) {
+                bars: [Bar]? = nil, tiles: [Tile]? = nil, keys: [String]? = nil, confirm: Confirm? = nil) {
+        self.confirm = confirm
         self.title = title; self.detail = detail; self.big = big; self.lines = lines
         self.bars = bars; self.tiles = tiles; self.keys = keys
     }

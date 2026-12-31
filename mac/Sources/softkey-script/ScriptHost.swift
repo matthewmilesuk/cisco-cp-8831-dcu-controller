@@ -2,7 +2,7 @@ import Foundation
 import JavaScriptCore
 
 /// The app turns these into words. See Plugin.swift.
-enum Ending: Int32 { case tooLong = 10, tooBig = 11, mistake = 12 }
+enum Ending: Int32 { case tooLong = 10, tooBig = 11, mistake = 12, tooMany = 13 }
 
 /// One script in one JavaScriptCore context. Everything to do with it happens on `queue`.
 final class ScriptHost: @unchecked Sendable {
@@ -71,7 +71,7 @@ final class ScriptHost: @unchecked Sendable {
     private struct Message: Decodable {
         var type: String
         var settings: [String: String]?, script: String?, hosts: [String]?, store: String?
-        var page: String?, hours: String?, key: String?
+        var page: String?, hours: String?, key: String?, confirmed: Bool?
     }
 
     func receive(_ line: String) {
@@ -80,7 +80,7 @@ final class ScriptHost: @unchecked Sendable {
             switch message.type {
             case "start": start(message)
             case "refresh": send("refresh", [message.page ?? "", ["hours": message.hours ?? "24"]])
-            case "key": send("key", [message.key ?? "", message.page ?? NSNull()])
+            case "key": send("key", [message.key ?? "", message.page ?? NSNull(), ["confirmed": message.confirmed == true]])
             case "stop":
                 send("stop", [])
                 if network?.isBusy != true { exit(0) }      // otherwise it has a second to finish
@@ -109,7 +109,7 @@ final class ScriptHost: @unchecked Sendable {
     private func start(_ message: Message) {
         guard call == nil, let path = message.script else { return }
         guard let data = FileManager.default.contents(atPath: path), data.count <= Self.longestScript else { end(.mistake, "The script is missing, or over 64 KB") }
-        network = Connections(hosts: message.hosts ?? [], settings: message.settings ?? [:], queue: queue)
+        network = Connections(hosts: message.hosts ?? [], settings: message.settings ?? [:], queue: queue) { [self] in end(.tooMany, "It asked for more than \(Connections.atOnce) things at once") }
         store = Store(file: message.store.map { URL(filePath: $0) })
         enter {
             call = context.evaluateScript(prelude).call(withArguments: [natives(), message.settings ?? [:]])
@@ -158,9 +158,9 @@ final class ScriptHost: @unchecked Sendable {
                 calendar.timeZone = chosen
             }
             let c = calendar.dateComponents([.hour, .minute, .second, .day, .month, .year, .weekday], from: Date())
-            let weekday = c.weekday! - 1
-            return ["hour": c.hour!, "minute": c.minute!, "second": c.second!, "date": c.day!, "month": c.month!, "year": c.year!, "weekday": weekday,
-                    "day": ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][weekday]]
+            return ["hour": c.hour!, "minute": c.minute!, "second": c.second!, "day": c.day!, "month": c.month!, "year": c.year!,
+                    "date": String(format: "%04d-%02d-%02d", c.year!, c.month!, c.day!),
+                    "weekday": ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][c.weekday! - 1]]
         }
         let get: @convention(block) (String) -> Any = { [unowned self] in store?[$0] as Any? ?? NSNull() }
         let set: @convention(block) (String, String) -> String? = { [unowned self] in store?.set($0, $1) }
@@ -203,7 +203,7 @@ final class Store {
     /// Returns what went wrong, if anything
     func set(_ key: String, _ value: String) -> String? {
         guard values[key] != value else { return nil }
-        guard !key.isEmpty, key.utf8.count <= 64, value.utf8.count <= 4096 else { return "store keeps up to 4 KB under a name of up to 64 letters" }
+        guard !key.isEmpty, key.utf8.count <= 64, value.utf16.count <= 4000 else { return "store keeps up to 4,000 characters under a name of up to 64" }
         guard values[key] != nil || values.count < 32 else { return "store keeps up to 32 values" }
         values[key] = value
         guard let file else { return nil }
@@ -219,7 +219,10 @@ final class Store {
 private let prelude = #"""
 (function (native, given) {
   'use strict'
-  const handlers = { refresh: [], key: [], stop: [] }, timers = new Map()
+  // Not on every kind of computer, or a way to make code from text. A plugin is one file.
+  for (const make of [() => {}, async () => {}, function* () {}, async function* () {}]) Object.defineProperty(Object.getPrototypeOf(make), 'constructor', { value: undefined })
+  for (const name of ['eval', 'Function', 'ShadowRealm', 'Atomics', 'FinalizationRegistry', 'Intl', 'SharedArrayBuffer', 'WeakRef', 'WebAssembly', 'console']) delete globalThis[name]
+  const handlers = {}, timers = new Map()
   let lastID = 0
   const must = problem => { if (typeof problem === 'string') throw new Error(problem) }
   const report = error => native.log(native.describe(error))
@@ -238,8 +241,8 @@ private let prelude = #"""
     home: () => native.home(),
     log: text => native.log(typeof text === 'object' ? JSON.stringify(text) : String(text)),
     on: (event, fn) => {
-      if (!Object.hasOwn(handlers, event) || typeof fn !== 'function') throw new TypeError('on needs refresh, key or stop, then a function')
-      handlers[event].push(fn)
+      if (typeof fn !== 'function') throw new TypeError('on needs refresh, key or stop, then a function')
+      handlers[event] = fn
     },
     http: (url, { method, headers, body, timeout } = {}) => wait((resolve, reject) => native.http(String(url), JSON.stringify({
       method: method === undefined ? 'GET' : String(method),
@@ -255,9 +258,9 @@ private let prelude = #"""
     time: zone => native.time(zone),
     store: Object.freeze({ get: key => native.get(String(key)), set: (key, value) => must(native.set(String(key), String(value))) })
   }
-  for (const name in globals) Object.defineProperty(globalThis, name, { value: globals[name] })
+  for (const name in globals) Object.defineProperty(globalThis, name, { value: globals[name], writable: true, configurable: true })
   return (event, values) => {
-    if (event !== 'timer') return handlers[event].forEach(fn => run(fn, values))
+    if (event !== 'timer') return handlers[event] && run(handlers[event], values)
     const timer = timers.get(values[0])
     if (!timer) return
     if (!timer.repeats) timers.delete(values[0])

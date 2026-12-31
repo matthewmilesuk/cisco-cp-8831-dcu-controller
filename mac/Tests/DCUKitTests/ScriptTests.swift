@@ -98,6 +98,9 @@ final class PretendServer: @unchecked Sendable {
 
     @Test func nothingElseIsWithinReach() async throws {
         #expect(try await result("done([typeof require, typeof process, typeof fetch, typeof XMLHttpRequest, typeof window, typeof load, typeof readFile].join())") == Array(repeating: "undefined", count: 7).joined(separator: ","))
+        for sneaky in ["eval('1')", "new Function('return 1')()", "(() => {}).constructor('return 1')()", "(async () => {}).constructor('return 1')()", "(function* () {}).constructor('return 1')()", "Reflect.construct(show.constructor, ['return 1'])", "await import('./plugin.js')", "await import('data:text/javascript,1')"] {
+            #expect(try await result("\(sneaky); done('LET THROUGH')").hasPrefix("refused"), "\(sneaky)")
+        }
         #expect(try await result("settings.address = 'x'; settings.more = 'y'; done(settings.address + settings.more)", settings: ["address": "a"]) == "aundefined")
     }
 
@@ -152,9 +155,9 @@ final class PretendServer: @unchecked Sendable {
         let zone = TimeZone(identifier: "Asia/Tokyo")!
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = zone
-        let day = calendar.component(.weekday, from: Date()) - 1
-        #expect(try await result("const t = time('Asia/Tokyo'); done([t.weekday, t.day, typeof t.hour, t.year > 2025, time('Not/Real'), typeof time().minute])")
-            == "\(day),\(["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][day]),number,true,,number")
+        let now = calendar.dateComponents([.year, .month, .day, .weekday], from: Date())
+        #expect(try await result("const t = time('Asia/Tokyo'); done([t.weekday, t.day, t.date, typeof t.hour, t.year, time('Not/Real'), typeof time().minute])")
+            == "\(["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][now.weekday! - 1]),\(now.day!),\(String(format: "%d-%02d-%02d", now.year!, now.month!, now.day!)),number,\(now.year!),,number")
     }
 
     @Test func smallValuesAreKept() async throws {
@@ -163,7 +166,7 @@ final class PretendServer: @unchecked Sendable {
         first.start(settings: [:])
         try await wait("the first") { first.pages["p"]?.big == "1" }
         first.press("1", on: "p")
-        try await wait("a refusal") { first.log.first?.contains("4 KB") == true }
+        try await wait("a refusal") { first.log.first?.contains("4,000") == true }
         first.start(settings: [:])
         try await wait("the second") { first.pages["p"]?.big == "2" }
         first.stop()
@@ -181,9 +184,10 @@ final class PretendServer: @unchecked Sendable {
         #expect(try await result("await http('\(here)/big')").contains("over 256 KB"))
         #expect(try await result("await http('\(here)/slow', {timeout: 0.1})").contains("refused"))
         #expect(try await result("await http('http://127.0.0.1:9/')").hasPrefix("refused"))
-        let quiet = await PretendServer()
-        #expect(try await result("const all = []; for (let i = 0; i < 12; i++) all.push(http('http://127.0.0.1:\(quiet.port)/slow')); done((await Promise.all(all)).length)") == "12")
+        let quiet = await PretendServer(), slow = "http('http://127.0.0.1:\(quiet.port)/slow')"
+        #expect(try await result("done((await Promise.all([\(slow), \(slow), \(slow), \(slow)])).length + (await Promise.all([\(slow), \(slow)])).length)") == "6")
         #expect(quiet.mostAtOnce == 4)
+        #expect(try await result("for (let i = 0; i < 3; i++) \(slow); connect('127.0.0.1', 9, 1); ping('127.0.0.1', 1)").contains("too much at once"))
     }
 
     @Test func onlyTheListedHosts() async throws {
@@ -196,8 +200,10 @@ final class PretendServer: @unchecked Sendable {
         #expect(try await result("done((await http('http://127.0.0.1:\(port)/to?/json')).json().rooms[0])") == "Hall")
         // Allowed to go to both, but a key for one is not given to the other
         let both = #""hosts":["127.0.0.1","localhost"]"#
-        let moved = try await result("done((await http('http://127.0.0.1:\(port)/to?http://localhost:\(port)/', {headers: {'X-Key': 'secret'}})).text)", extra: both)
-        #expect(moved.contains("Host: localhost") && !moved.contains("secret"))
+        let moved = try await result("done((await http('http://127.0.0.1:\(port)/to?http://localhost:\(port)/', {headers: {Authorization: 'secret', cookie: 'secret', 'X-Api-Key': 'secret', 'X-Other': 'kept'}})).text)", extra: both)
+        #expect(moved.contains("Host: localhost") && !moved.contains("secret") && moved.contains("X-Other: kept"))
+        let same = try await result("done((await http('http://127.0.0.1:\(port)/to?/x', {headers: {Authorization: 'mine'}})).text)")
+        #expect(same.contains("Authorization: mine"))
         // The host can come from a setting, however it is written
         for value in ["127.0.0.1", "127.0.0.1:\(port)", "http://127.0.0.1:\(port)/x", " 127.0.0.1. "] {
             #expect(try await result("done((await http('http://127.0.0.1:\(port)/json')).status)", extra: #""hosts":["setting:address"]"#, settings: ["address": value]) == "200", "\(value)")
@@ -224,7 +230,7 @@ final class PretendServer: @unchecked Sendable {
     }
 
     @Test func badScriptPluginsAreRefused() throws {
-        for extra in [#""hosts":["*"]"#, #""hosts":["https://a.example"]"#, #""hosts":["setting:nope"]"#, #""everywhere":["soft1"]"#, #""run":["sh"]"#] {
+        for extra in [#""hosts":["*"]"#, #""hosts":["https://a.example"]"#, #""hosts":["setting:nope"]"#, #""everywhere":["soft1"]"#, #""everywhere":{"keys":["mute"],"needs":"nope"}"#, #""run":["sh"]"#] {
             #expect(throws: (any Error).self, "\(extra)") { try plugin("", extra: extra) }
         }
         #expect(throws: (any Error).self) { try plugin(String(repeating: " ", count: 65 << 10)) }
@@ -232,5 +238,11 @@ final class PretendServer: @unchecked Sendable {
         try FileManager.default.moveItem(at: folder.appending(path: "plugin.js"), to: folder.appending(path: "real.js"))
         try FileManager.default.createSymbolicLink(at: folder.appending(path: "plugin.js"), withDestinationURL: folder.appending(path: "real.js"))
         #expect(throws: (any Error).self) { try Plugin(folder: folder, isBuiltIn: false) }
+    }
+
+    @Test func keysFromEverywhere() throws {
+        let plain = try plugin("", extra: #""everywhere":["mute"]"#).manifest, picky = try plugin("", extra: #""everywhere":{"keys":["volumeUp","volumeDown"],"needs":"address"}"#).manifest
+        #expect(plain.wants(.mute) && !plain.wants(.volumeUp) && plain.everywhere?.needs == nil)
+        #expect(picky.wants(.volumeUp) && !picky.wants(.mute) && picky.everywhere?.needs == "address")
     }
 }

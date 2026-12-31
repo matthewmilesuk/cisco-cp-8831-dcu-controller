@@ -121,12 +121,11 @@ struct PluginAccess: View {
         } header: { Text("What It Says It Uses") } footer: {
             if manifest.script == nil { Text("This plugin is a program with the same access to your Mac as any other app. This list is its own word, so only turn on plugins you trust.") }
         }
-        if let places = manifest.places {
-            Section {
-                ForEach(places.isEmpty ? ["Nowhere"] : places, id: \.self) { Text($0) }
-            } header: { Text("Where It Can Connect") } footer: {
-                Text("Softkey holds this plugin to these places. It can’t see your files or other apps, only its own settings.")
-            }
+        Section {
+            ForEach(manifest.places.map { $0.isEmpty ? ["Nowhere"] : $0 } ?? ["Anywhere"], id: \.self) { Text($0) }
+        } header: { Text("Where It Can Connect") } footer: {
+            Text(manifest.script == nil ? "Softkey can’t hold a program to a list of places."
+                 : "Softkey holds this plugin to these places. It can’t see your files or other apps, only its own settings.")
         }
     }
 }
