@@ -487,7 +487,7 @@ class PackageTest(unittest.TestCase):
 
     def test_same_ping_setting_as_the_installer(self):
         def ping(script):
-            return re.search(r'^# Some systems let nobody.*?^fi$', script, re.M | re.S)[0]
+            return re.search(r'^# Some systems let nobody.*?^esac$', script, re.M | re.S)[0]
         self.assertEqual(ping((self.root / 'DEBIAN/postinst').read_text()), ping(self.installer))
 
     def test_scripts_are_sound(self):
