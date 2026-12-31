@@ -126,6 +126,10 @@ struct FakeRadio : Radio {
     void open_hotspot(const std::string &, const std::string &password) override { CHECK(password.size() == 10); did += "open;"; }
     void close_hotspot() override { did += "close;"; }
     void scan() override { did += "scan;"; }
+    bool has_bluetooth() override { return true; }
+    void open_bluetooth(const std::string &name, const std::string &given) override { CHECK(name == "PROV_Softkey-1"); code = given; did += "blue;"; }
+    void close_bluetooth() override { did += "unblue;"; }
+    std::string code;
     std::string take() { return std::exchange(did, ""); }
 };
 
@@ -204,6 +208,38 @@ static void network() {
         radio.take();
         n.wired("", 240000);
         CHECK(radio.take() == "join Home;");
+    }
+    {   // Bluetooth: a new code each time, and it goes off by itself
+        FakeRadio radio;
+        Network n(radio, "Softkey-1", [](auto &) {});
+        n.start({}, 0);
+        n.open_bluetooth(1000);
+        auto first = radio.code;
+        CHECK(first.size() == 6 && first.find_first_not_of("0123456789") == first.npos && n.bluetooth() == Network::Opening);
+        n.bluetooth("000000x", Network::Open);              // old news
+        CHECK(n.bluetooth() == Network::Opening);
+        n.bluetooth(first, Network::Open);
+        CHECK(n.bluetooth() == Network::Open && n.bluetooth_code() == first && radio.take() == "blue;");
+        n.bluetooth(first, Network::Refused);               // too many wrong codes
+        CHECK(n.bluetooth() == Network::Refused && n.bluetooth_code().empty() && radio.take() == "unblue;");
+        n.open_bluetooth(2000);
+        CHECK(radio.code != first && radio.take() == "blue;");
+        n.bluetooth(radio.code, Network::Open);
+        run(n, 3000, 301000);
+        CHECK(n.bluetooth() == Network::Open && radio.take() == "");
+        n.tick(302000);                                     // five minutes
+        CHECK(n.bluetooth() == Network::Off && n.bluetooth_code().empty() && radio.take() == "unblue;");
+        n.open_bluetooth(400000);
+        n.bluetooth(radio.code, Network::Open);
+        n.try_wifi({"Home", "wrong"}, 401000);
+        n.lost("That password didn't work", 402000, "Home");
+        CHECK(n.bluetooth() == Network::Open && !n.trial_problem().empty());      // so it can be put right in the app
+        n.try_wifi({"Home", "right"}, 403000);
+        n.joined("192.0.2.7", 404000);
+        n.end_bluetooth();                                  // the page has moved on, but the app still has to hear of it
+        CHECK(n.bluetooth() == Network::Open);
+        n.tick(412000);
+        CHECK(n.bluetooth() == Network::Off && n.kind() == Network::Wireless);
     }
 }
 

@@ -31,8 +31,8 @@ void draw(Bitmap &out, const Json &page, const std::vector<std::string> &soft_ke
 
 // Pages that only Softkey itself has
 
-struct ListRow { std::string name, tag; int strength; bool locked; };
-void draw_list(Bitmap &out, const std::string &title, const std::string &detail, const std::vector<ListRow> &rows, int chosen, const std::string &empty, const std::vector<std::string> &soft_keys);
+struct ListRow { std::string name, tag; int strength; bool locked; };      // strength is -1 for something that isn't a network
+void draw_list(Bitmap &out, const std::string &title, const std::string &detail, const std::vector<ListRow> &rows, int chosen, const std::vector<std::string> &soft_keys);
 
 struct TypingView {
     std::string title, mode, text, letters, guide, hint;    // letters are what the present key gives, or else the guide is shown

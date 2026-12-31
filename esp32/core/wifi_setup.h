@@ -24,14 +24,14 @@ public:
     bool shows_typing() const { return step_ == Name || step_ == Password; }
 
 private:
-    enum Step { List, Name, Password, Cannot, Joining, Joined, Failed, Phone };
+    enum Step { List, Name, Password, Cannot, Joining, Joined, Failed, Phone, Bluetooth };
     static constexpr int64_t HELD_AFTER = 600, LEFT_AFTER = 600000, JOINED_FOR = 60000;
 
     void go(Step step, int64_t now);
     void choose(int64_t now);
     void join(int64_t now);
     void move(int by);
-    int selected() const;               // in places(), or -1
+    int selected() const;               // in places(). One past the last is "Another network".
     Typing &typing() { return step_ == Name ? name_typed_ : password_typed_; }
     const Typing &typing() const { return step_ == Name ? name_typed_ : password_typed_; }
     size_t least() const { return step_ == Name ? 1 : hidden_ ? 0 : 8; }
@@ -39,9 +39,9 @@ private:
 
     Network &network_;
     Step step_ = List;
-    bool by_itself_, finished_ = false, touched_ = false, hidden_ = false, shown_ = false;
+    bool by_itself_, finished_ = false, touched_ = false, hidden_ = false, shown_ = false, other_ = false;
     WifiPlace place_;                   // what was chosen
-    std::string marked_, hint_;         // marked_ is the network that Select would choose
+    std::string marked_, hint_;         // marked_ is the network that the centre key would choose, unless other_
     Typing name_typed_{32}, password_typed_{63};
     bool lets_go_ = false;              // this dial pad says when a key comes up, so holding one can be noticed
     std::string down_;

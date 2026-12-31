@@ -1,4 +1,6 @@
 # Bluetooth
+> **Setting up the ESP32 version's Wi-Fi over Bluetooth is built.** See [Setting up Wi-Fi](#setting-up-wi-fi). It hasn't been tried on a real board or phone yet. The rest of this page is still a design.
+
 **A design, not a feature yet.** The dial pad plugs into a small ESP32-S3 board, and the board talks to your computer by Bluetooth. The [packet format](../protocol/link.md) is written and tested with a pretend radio. Nothing here has been tried on a real board, dial pad or computer.
 
 ## In short
@@ -103,6 +105,30 @@ The S3 has one 2.4 GHz radio, and Wi-Fi and Bluetooth [take turns](https://docs.
 - When the board makes **its own Wi-Fi network**, such as for first setup, Espressif lists Bluetooth alongside it as unstable. So turn Bluetooth off during setup.
 - **The Ethernet board avoids the problem.** With the network on a cable, Bluetooth has the radio to itself. It's the better choice if you want both.
 - Both together also use more memory. Measure it with plugins running before promising it.
+
+## Setting up Wi-Fi
+This part is built, in [the ESP32 firmware](../esp32/README.md#wi-fi-from-the-dial-pad). It uses [Espressif's own way of doing it](https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-reference/provisioning/provisioning.html), so their free phone app works, and their code for other apps does too. It has nothing to do with the link above, and is never on at the same time.
+
+| | |
+| :--- | :--- |
+| Name | `PROV_Softkey-` and four characters |
+| Service | `1775244d-6b43-439b-877c-060f2d9bed07` |
+| `prov-session`, `ff51` | Proves the code and agrees a key |
+| `prov-scan`, `ff50` | Lists the networks nearby |
+| `prov-config`, `ff52` | Sends the name and password, then asks how it went |
+| `prov-ctrl`, `ff4f` | Starts again after a failure |
+| `proto-ver`, `ff53` | `{"prov":{"ver":"v1.1","sec_ver":2,"sec_patch_ver":1,"cap":["wifi_scan"]}}`. The only one that answers without the code. |
+
+The rest of each address is the service's: `prov-session` is `1775ff51-6b43-439b-877c-060f2d9bed07`. The QR code is `{"ver":"v1","name":"PROV_Softkey-1234","username":"wifiprov","pop":"123456","transport":"ble"}`, where `pop` is the code.
+
+**How it's kept safe**
+- **Security version 2 only.** The code is proved with SRP6a, which never sends it, and can't be guessed from a recording. Everything after that is AES-256-GCM. Versions 0 (nothing) and 1 aren't in the firmware.
+- **The code** is six random digits, new each time it's turned on, and is only on the dial pad's screen. The website's picture of the screen is blank meanwhile. It isn't logged.
+- **Three wrong codes** turn Bluetooth off. That's a 3 in a million chance for a guesser, each time someone turns it on. A person nearby could use this to be a nuisance, but not to get in.
+- **It's only turned on at the dial pad**, and goes off after five minutes, when you go back, or eight seconds after joining. Then Bluetooth is shut down.
+- A network that doesn't work never replaces one that did.
+
+**Why not [Improv](https://www.improv-wifi.com/ble/)?** It's simpler and works from a web page. But its page describes the Wi-Fi password being sent as it is, with no mention of encryption. Someone nearby could pick it up.
 
 ## In each app
 ### Mac

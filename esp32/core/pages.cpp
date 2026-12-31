@@ -275,9 +275,9 @@ void draw(Bitmap &out, const Json &page, const std::vector<std::string> &soft_ke
     pen.soft_keys(soft_keys);
 }
 
-void draw_list(Bitmap &out, const std::string &title, const std::string &detail, const std::vector<ListRow> &rows, int chosen, const std::string &empty, const std::vector<std::string> &soft_keys) {
+void draw_list(Bitmap &out, const std::string &title, const std::string &detail, const std::vector<ListRow> &rows, int chosen, const std::vector<std::string> &soft_keys) {
     constexpr int AT_ONCE = 4, TALL = 26, TOP = 31;
-    draw(out, Json::object({{"title", title}, {"detail", detail}, {"lines", Json::list({rows.empty() ? empty : ""})}}), soft_keys);
+    draw(out, Json::object({{"title", title}, {"detail", detail}}), soft_keys);
     Pen pen(out);
     int count = int(rows.size()), first = std::clamp(chosen - AT_ONCE / 2, 0, std::max(count - AT_ONCE, 0));
     for (int i = first; i < std::min(first + AT_ONCE, count); i++) {
@@ -285,13 +285,13 @@ void draw_list(Bitmap &out, const std::string &title, const std::string &detail,
         int y = TOP + (i - first) * TALL;
         bool solid = i == chosen;
         if (solid) pen.box(4, y, 388, TALL - 1, true);
-        for (int bar = 0; bar < 3; bar++) {     // short ones for what is missing
+        for (int bar = 0; bar < 3 && row.strength >= 0; bar++) {     // short ones for what is missing
             int height = bar < std::max(row.strength, 1) ? 5 + bar * 4 : 2;
             pen.fill(13 + bar * 6, y + 19 - height, 4, height, !solid);
         }
         int right = 382;
         if (row.locked) pen.shape(LOCK, 10, right - 8, y + 8, !solid);
-        right -= 16;
+        if (row.strength >= 0) right -= 16;
         if (!row.tag.empty()) right -= pen.text(row.tag, right, y + 18, 16, Pen::Right, 110, solid) + 10;
         pen.text(clean_utf8(row.name), 38, y + 18, 17, Pen::Left, right - 38, solid);
     }
