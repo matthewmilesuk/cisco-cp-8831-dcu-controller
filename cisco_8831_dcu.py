@@ -8,6 +8,7 @@ import usb.util
 import threading
 import time
 import struct
+import weakref
 from queue import Empty, Queue
 from PIL import Image, ImageFont, ImageDraw
  
@@ -15,6 +16,7 @@ VID = 0x1cbe
 PID = 0x0009
 WIDTH = 396
 HEIGHT = 162
+RECONNECT_INTERVAL = 1.0  # seconds between looks for an unplugged device
  
 class LCDDisplay:
     """LCD Display control"""
@@ -185,6 +187,47 @@ class LEDControl:
             print(f"Error sending LED command: {e}")
  
  
+class ReconnectingOutput:
+    """
+    Stands in for the OUT endpoint when reconnecting is on.
+    
+    Remembers the last packet for each row and each setting. While the device
+    is away packets are only remembered; restore() sends them all to it when
+    it returns, since it has lost everything it was showing.
+    """
+    
+    def __init__(self, ep):
+        self.ep = ep
+        self.bEndpointAddress = ep.bEndpointAddress
+        self.state = {}
+        self.lock = threading.Lock()
+    
+    def write(self, pkt):
+        pkt = bytes(pkt)
+        # Rows (0x42) are separate items; every other command is one setting
+        item = (pkt[0], pkt[6]) if pkt[0] == 0x42 else pkt[0]
+        with self.lock:
+            self.state[item] = pkt
+            if self.ep is not None:
+                try:
+                    self.ep.write(pkt)
+                except usb.core.USBTimeoutError:
+                    raise
+                except usb.core.USBError:
+                    self.ep = None  # the keypress listener will notice too
+        return len(pkt)
+    
+    def disconnect(self):
+        with self.lock:
+            self.ep = None
+    
+    def restore(self, ep):
+        with self.lock:
+            for pkt in self.state.values():
+                ep.write(pkt)
+            self.ep = ep
+ 
+ 
 class KeypressListener:
     """Keypress listener - yields keypress events"""
     
@@ -201,8 +244,13 @@ class KeypressListener:
         0x16: 'mute',
     }
     
-    def __init__(self, ep_in, debug=False):
+    def __init__(self, ep_in, debug=False, on_disconnect=None):
+        """
+        on_disconnect: called from the listener thread when the device goes
+            away. Returns a new IN endpoint to carry on with, or None to stop.
+        """
         self.ep_in = ep_in
+        self.on_disconnect = on_disconnect
         self.queue = Queue()
         self.running = True
         self.shutdown_event = threading.Event()
@@ -262,6 +310,9 @@ class KeypressListener:
             except Exception as e:
                 if self.running and not self.shutdown_event.is_set():
                     print(f"Keypress listener error: {e}")
+                    self.ep_in = self.on_disconnect() if self.on_disconnect else None
+                    if self.ep_in is not None:
+                        continue
                 break
  
  
@@ -299,6 +350,9 @@ class CiscoDCU:
         dcu.led.mute('red')
         dcu.led.mute('off')
         
+        # Survive the cable being pulled out and put back
+        dcu = CiscoDCU(reconnect=True)
+        
         # Sleep/wake support
         dcu.set_sleep_screen()  # Show "sleeping" message and turn off
         dcu.wake_from_sleep()   # Wake and restore previous screen
@@ -307,7 +361,15 @@ class CiscoDCU:
         dcu.close()
     """
     
-    def __init__(self):
+    def __init__(self, reconnect=False):
+        """
+        Args:
+            reconnect: if the device is unplugged, wait for it to come back and
+                put the screen, backlight, contrast and LED back as they were.
+                Meanwhile is_connected is False, drawing is remembered and no
+                keys arrive. By default is_connected turns False for good.
+        """
+        self.reconnect = reconnect
         self.dev = None
         self.ep_in = None
         self.ep_out = None
@@ -322,7 +384,15 @@ class CiscoDCU:
         self._connect()
         # Flush before anything else reads, or old keypresses reach the program
         self._flush_input_buffer()
-        self.keypress = KeypressListener(self.ep_in, debug=self.debug_mode)
+        # A weak reference, so the thread does not keep a forgotten object alive
+        connection_lost = weakref.WeakMethod(self._connection_lost)
+        
+        def on_disconnect():
+            method = connection_lost()
+            return method() if method else None
+        
+        self.keypress = KeypressListener(self.ep_in, debug=self.debug_mode,
+                                         on_disconnect=on_disconnect)
         self._startup_sequence()
     
     def debug(self, enable=True):
@@ -344,7 +414,7 @@ class CiscoDCU:
     
     @property
     def is_connected(self):
-        """Check if device is connected and not shutting down"""
+        """Check if device is connected and not shutting down (False once unplugged)"""
         return not self.shutdown_event.is_set() and self.dev is not None
     
     def get_keypress(self, timeout=0.2):
@@ -409,12 +479,7 @@ class CiscoDCU:
             except:
                 pass
         
-        if self.dev:
-            try:
-                usb.util.dispose_resources(self.dev)
-            except usb.core.USBError as e:
-                self._log(f"Could not release the device: {e}")
-            self.dev = None
+        self._release_device()
         
         print("Disconnected from Cisco 8831 DCU")
     
@@ -436,8 +501,42 @@ class CiscoDCU:
     
     # Private methods
     
-    def _connect(self):
-        """Connect to USB device"""
+    def _release_device(self):
+        """Let go of the USB device, if there is one"""
+        dev, self.dev = self.dev, None
+        if dev:
+            try:
+                usb.util.dispose_resources(dev)
+            except usb.core.USBError as e:
+                self._log(f"Could not release the device: {e}")
+    
+    def _connection_lost(self):
+        """
+        Called by the keypress listener when the device goes away.
+        
+        Returns the new IN endpoint once it is back, or None to give up.
+        """
+        if self.reconnect:
+            self.output.disconnect()
+        self._release_device()
+        if not self.reconnect:
+            return None
+        
+        print("Waiting for the Cisco 8831 DCU to be plugged back in")
+        while not self.shutdown_event.wait(RECONNECT_INTERVAL):
+            try:
+                self._open_device()
+                self._flush_input_buffer()
+                self.output.restore(self.ep_out)
+                return self.ep_in
+            except (usb.core.USBError, RuntimeError) as e:
+                # Not there yet, or not ready (udev may still be setting it up)
+                self._log(f"Still waiting: {e}")
+                self._release_device()
+        return None
+    
+    def _open_device(self):
+        """Find the USB device and its endpoints"""
         self._log("Scanning for Cisco 8831 DCU...")
         
         self.dev = usb.core.find(idVendor=VID, idProduct=PID)
@@ -463,9 +562,14 @@ class CiscoDCU:
         self._log(f"IN endpoint:  {hex(self.ep_in.bEndpointAddress)}")
         self._log(f"OUT endpoint: {hex(self.ep_out.bEndpointAddress)}")
         
+    def _connect(self):
+        """Connect to USB device"""
+        self._open_device()
+        self.output = ReconnectingOutput(self.ep_out) if self.reconnect else self.ep_out
+        
         # Initialize sub-objects with debug mode
-        self.lcd = LCDDisplay(self.ep_out, self.ep_in, debug=self.debug_mode)
-        self.led = LEDControl(self.ep_out, debug=self.debug_mode)
+        self.lcd = LCDDisplay(self.output, self.ep_in, debug=self.debug_mode)
+        self.led = LEDControl(self.output, debug=self.debug_mode)
     
     def _flush_input_buffer(self):
         """Clear any buffered keypresses from before connection"""
