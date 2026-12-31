@@ -413,9 +413,10 @@ class CiscoDCU:
         
         if self.dev:
             try:
-                self.dev = None
-            except:
-                pass
+                usb.util.dispose_resources(self.dev)
+            except usb.core.USBError as e:
+                self._log(f"Could not release the device: {e}")
+            self.dev = None
         
         print("Disconnected from Cisco 8831 DCU")
     
