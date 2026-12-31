@@ -13,6 +13,21 @@ sudo softkey/linux/install.sh
 
 This needs root once, to set up the service and allow the dial pad to be used. After that Softkey runs as its own user, called `softkey`, and never as root. Run it again to update. `--uninstall` takes it off and keeps your settings.
 
+### As a package
+If you'd rather have a package, build one. There isn't one to download yet.
+
+```
+softkey/linux/build-deb.sh
+sudo apt install ./softkey/build/softkey_*_all.deb
+```
+
+It puts the same files in the same places, so use one way or the other. If you've used `install.sh` before, the package takes over and keeps your settings. If you've changed the settings, it may ask which file you want: keep yours.
+
+| | |
+| :--- | :--- |
+| `sudo apt remove softkey` | Takes it off. Your settings and plugins stay. |
+| `sudo apt purge softkey` | Takes everything off, **including your settings and any plugins you added to `/etc/softkey/plugins`**. |
+
 ## Using it
 | Key | |
 | :--- | :--- |
@@ -21,6 +36,21 @@ This needs root once, to set up the service and allow the dial pad to be used. A
 | Numbers, in More | World clock, stopwatch and anything you add |
 
 A solid black note on the home page means something needs you: a service that failed, a disk over 90% full, memory nearly gone, or news from a plugin. New ones turn the light on. In the dark, the first key press only turns the light on.
+
+Where the machine has them, it also watches:
+
+- **ZFS pools** that are degraded, faulted or stuck.
+- **Linux software RAID** with a disk missing, or still rebuilding.
+- **Temperatures** of the processor, disks and other parts that say what their limit is. It speaks up 5 degrees before the point where a part protects itself, or at its recommended limit if that's all it gives. A processor counts as too hot at 95°C at the latest, or 80°C on a Raspberry Pi and similar boards. Motherboard sensors are left out, as they often have nothing connected and read as nonsense. Checking a hard disk's temperature may stop some disks from going to sleep. That only happens if you've loaded the `drivetemp` module.
+
+ZFS can also find errors in a pool that is still online. The service isn't allowed to ask about those, as it has no access to ZFS itself. To allow it, run `sudo systemctl edit softkey`, add these lines and restart it. ZFS still decides what an ordinary user may do.
+
+```
+[Service]
+DeviceAllow=/dev/zfs rw
+```
+
+If a plugin says a key needs confirming, Softkey asks first. It shows a two-digit code for you to type on the number keys within 15 seconds. Any other ending, such as the wrong code, Cancel or running out of time, means nothing is done.
 
 ## Settings
 They're in `/etc/softkey/config.toml`, with notes on each one. This shows a page of servers on number 3:
@@ -50,6 +80,21 @@ sudo systemctl restart softkey
 Put the plugin's folder in `/etc/softkey/plugins` and turn it on in the settings. Nothing you add runs until you do. Plugins run as the `softkey` user with little access to the rest of the machine: they can't change files, see home folders or become root. If one needs more, `sudo systemctl edit softkey` lets you allow it.
 
 Passwords and keys for plugins go in the settings file, which only root and Softkey can read. Other plugins run as the same user, so they could read it too.
+
+### Plugins in JavaScript
+A plugin with `"script"` in its `plugin.json` is the kind that also runs on an ESP32. Here it needs Node.js, which isn't installed until you want it, as it's fairly big:
+
+```
+sudo apt install nodejs
+```
+
+Node is the only suitable JavaScript engine that both Debian 12 and 13 have as a package. QuickJS, which the ESP32 uses, only arrives in Debian 13.
+
+- **It can only go where it says.** `hosts` in `plugin.json` lists the places it may contact, and that's checked again if one sends it elsewhere. It has no way to open files or start programs. This keeps honest plugins honest, but Node doesn't promise to hold a hostile one, so still read them first.
+- **It's stopped if it goes over a limit:** 2 seconds without a break, 1 MB of memory, a 64 KB script, 256 KB in one reply, or 4 requests at once. Softkey says which, then tries again after a minute. Memory is checked between pieces of work, so it can go over for a moment.
+- **Some can have the volume and mute keys from any page.** `--check` doesn't show this, but `"everywhere"` in `plugin.json` does. To refuse, put `everywhere = false` in that plugin's section.
+- **Small things it keeps** go in `/var/lib/softkey`, or `~/.local/state/softkey` if you haven't installed it.
+- **A private certificate** works if this machine trusts it.
 
 ## In a container or virtual machine
 Pass the dial pad through as a USB device. For an unprivileged Proxmox container, permission has to be given on the host. It's simpler to run Softkey on the host itself, or in a virtual machine.

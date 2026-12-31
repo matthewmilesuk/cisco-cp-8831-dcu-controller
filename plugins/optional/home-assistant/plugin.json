@@ -1,0 +1,20 @@
+{
+  "id": "home-assistant",
+  "name": "Home Assistant",
+  "summary": "Lights, scenes and sensors around the house",
+  "version": "1.0",
+  "author": "Softkey",
+  "symbol": "house",
+  "script": "plugin.js",
+  "hosts": ["setting:address"],
+  "everywhere": { "keys": ["volumeUp", "volumeDown", "mute"], "needs": "player" },
+  "pages": [{ "id": "house", "name": "House", "refresh": 5 }],
+  "settings": [
+    { "key": "address", "label": "Address", "kind": "text", "hint": "For example, http://homeassistant.local:8123" },
+    { "key": "token", "label": "Access Token", "kind": "secret", "hint": "Make one for a separate user that is not an administrator. The README says how." },
+    { "key": "items", "label": "Things to Show", "kind": "lines", "hint": "Up to nine, one to a line: a name, then its entity ID. For example, Lamp = light.lamp" },
+    { "key": "player", "label": "Speaker for the Volume Keys", "kind": "text", "hint": "For example, media_player.kitchen. Leave empty to leave those keys alone." },
+    { "key": "keys", "label": "Tell Automations About Keys", "kind": "choice", "initial": "Through a script", "options": ["Through a script", "Directly, as an administrator", "No"] }
+  ],
+  "uses": ["Your Home Assistant, over the network"]
+}

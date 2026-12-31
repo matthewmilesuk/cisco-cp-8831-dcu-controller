@@ -28,30 +28,35 @@ V01, V02 and V03 units are on their way. For each one:
 
 ## Next: more for servers
 - [ ] Try it for real on a server and a Raspberry Pi
-- [ ] Confirm steps for anything disruptive, such as restarting a service
-- [ ] A proper package for Debian and Raspberry Pi OS
-- [ ] More health checks, such as ZFS pools and temperatures
+- [x] Confirm steps: a plugin can have Softkey ask for a code before a key does anything disruptive
+- [ ] A plugin that uses them, such as for restarting a service
+- [x] A proper package for Debian and Raspberry Pi OS, which you build yourself for now
+- [x] More health checks: ZFS pools, software RAID and temperatures
 - [ ] Settings from another computer, without editing a file
 
 ## Next: more for the Mac app
 - [ ] Downloads on the releases page
 - [ ] Better mute for calls
-- [ ] Home Assistant plugin: rooms, scenes and sensors
+- [ ] Confirm steps, as on Linux
+- [ ] The Home Assistant plugin, which Linux already has
 - [ ] Calendar plugin: what's next, and how long until it starts
 
 ## Later: no computer needed
 An ESP32 version. The dial pad plugs into a small board that joins the network, with a web page for setting it up.
 
 - [ ] Prove an ESP32-S3 can run the dial pad. The original ESP32 can't, as it has no USB.
-- [ ] Act as a network link first, so Softkey elsewhere can draw the pages
-- [ ] Then a few pages of its own, a web page with a login, and updates over the network
+- [x] Prove plugins can run on the chip itself (on an emulated one so far)
+- [ ] Pages, plugins and keys, with nothing else needed
+- [ ] A website with a login: plugins, settings, Wi-Fi and updates
+- [ ] Two boards: a plain ESP32-S3 with Wi-Fi, and the Waveshare ESP32-S3-ETH
+- [ ] Bluetooth, for the apps ([design](docs/bluetooth.md))
 - [ ] A version powered over Ethernet, so one cable does everything
 - [ ] A 3D printable stand
 
 ## Maybe
 - Using the phone's wired microphones
 - More than one dial pad on a computer
-- Windows
+- Windows ([what we know so far](docs/windows.md))
 
 ## Not planned
 - **Changing the dial pad's firmware.** It works well as it is, and a mistake could leave it dead.

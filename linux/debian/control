@@ -1,0 +1,15 @@
+Package: softkey
+Version: @VERSION@
+Architecture: all
+Maintainer: Softkey <noreply@example.com>
+Installed-Size: @SIZE@
+Depends: systemd, adduser, procps, python3 (>= 3.11), python3-pil, python3-usb, fonts-dejavu-extra, iproute2, iputils-ping, netcat-openbsd, curl
+Recommends: udev
+Section: utils
+Priority: optional
+Homepage: https://github.com/matthewmilesuk/cisco-cp-8831-dcu-controller
+Description: dial pad from an old conference phone as the face of this machine
+ Shows this machine's name, address and health on the dial pad from a Cisco
+ 8831 conference phone, with nothing to set up. Plugins add other pages.
+ .
+ It runs as its own user, not as root. Not connected with or approved by Cisco.

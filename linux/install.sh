@@ -18,6 +18,11 @@ ping=/etc/sysctl.d/60-softkey.conf
 [ "$(id -u)" = 0 ] || { echo "Please run this with sudo."; exit 1; }
 command -v systemctl >/dev/null || { echo "This needs systemd. You can still run linux/softkey.py yourself."; exit 1; }
 
+if [ "$(dpkg-query -W -f '${db:Status-Status}' softkey 2>/dev/null)" = installed ]; then
+    echo "Softkey was installed from a package. Use apt to update or remove it."
+    exit 1
+fi
+
 if [ "${1:-}" = --uninstall ]; then
     systemctl disable --now softkey 2>/dev/null || true
     rm -f "$service" "$rule" "$ping"

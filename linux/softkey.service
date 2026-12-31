@@ -12,6 +12,9 @@ ExecStart=/usr/bin/python3 -B /opt/softkey/linux/softkey.py --config /etc/softke
 Restart=always
 RestartSec=5
 TimeoutStopSec=10
+# Where plugins keep small things across restarts
+StateDirectory=softkey
+StateDirectoryMode=0700
 
 # It reads keys and draws a screen, so it needs very little.
 # If a plugin of yours needs more, loosen this with: systemctl edit softkey
