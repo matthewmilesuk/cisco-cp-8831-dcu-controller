@@ -1,99 +1,81 @@
-# cisco-cp-8831-dcu-controller
-Using the Cisco 8831-dcu as a cheap display and keypad for your project:
-![example screen](./pictures/unit02_dot_graphics_thumb.jpg)
+# Softkey
+**Turn the dial pad from an old Cisco conference phone into a screen and keypad for your computer.**
 
-## Hardware Revisions
-Currently this applies to the V01 model (`CP-8831-DCU-S-V01`). It contains a Texas Instruments `LM3S5R31 ARM Cortex-M3` microcontroller.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/servers-dark.png">
+  <img alt="The Softkey app showing the dial pad. Its screen lists four servers, one of them down." src="docs/images/servers.png">
+</picture>
 
-The V02 and V03 model switches a ST (STMicroelectronics) microcontroller. A `STM32F401` in both versions I have observed.
+The Cisco 8831 conference phone has a separate dial pad on a cable: a crisp 396 x 162 backlit screen, 23 proper keys and a couple of lights. Inside, it's an ordinary USB device. Softkey gives it a new job on your desk or in your rack, showing the time, your servers or your music, with real keys to press.
 
-As far as I can tell the communication protocol is identical. The USB device/vendor ID may be different.
+> **Where it's up to:** early, and moving quickly. Mark's original Python driver was built on a real V01 dial pad. The fixes made to it here, and the Mac app, have so far only been tested with a pretend one. V01, V02 and V03 units are on their way.
+
+## Why bother?
+- **It's good hardware going to waste.** These were built for boardrooms and end up in skips when the phones are replaced. Spare dial pads can be found for a few pounds, and nothing at that price has a screen and keys this nice.
+- **Some things deserve a screen of their own.** Is the server up? Is my microphone off? How long is left? You shouldn't have to find a window for that.
+- **Servers have no face.** A box in a cupboard could show its address and say what's wrong with it, without anyone fetching a monitor.
+- **Real keys are better for some jobs.** Mute is one. You can find it without looking.
+- **It should belong to you.** No account, no cloud, no firmware changes, and no admin rights to run it. Everything is here to read and change.
+
+## What you can do with it
+| | |
+| :--- | :--- |
+| **[Mac app](mac/README.md)** | A native app for Apple silicon. Clock, timer, stopwatch, world clock and your Mac's address out of the box, and the volume and mute keys work from any page. |
+| **[Plugins](mac/PLUGINS.md)** | Everything else is optional. Servers and Now Playing are included, and you can write your own in any language. |
+| **[Python driver](PYTHON.md)** | One small file for Linux, a Raspberry Pi or your own project. |
+| **[Simulator](PYTHON.md#trying-it-without-the-hardware)** | Try all of it without owning a dial pad. The Mac app has one built in too. |
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/plugins-dark.png">
+  <img alt="The Plugins area, with Clock and This Computer under Basics, and Now Playing and Servers under Optional" src="docs/images/plugins.png">
+</picture>
 
 ## Getting started
-```
-pip install -r requirements.txt      # needs Python 3.10 or later
-python3 example/system_info.py
-```
+1. **Find a dial pad.** Look for `CP-8831-DCU-S`, or a whole 8831 phone. Check the USB plug is still on the cable. [More on the hardware and versions](HARDWARE.md).
+2. **Connect it.** It has a male micro USB plug, so you'll need an adapter or a [small cable job](HARDWARE.md#usb-cable).
+3. **Choose your software.** On a Mac, [build the app](mac/README.md#building). Anywhere else, start with [the Python driver](PYTHON.md).
 
-`cisco_8831_dcu.py` is the whole driver, and starts with a short example of its own.
+No dial pad yet? Do step 3 anyway and use the pretend one.
 
-## Mac app
-There's an app for Apple silicon Macs in [`mac/`](mac/README.md), with [plugins anyone can write](mac/PLUGINS.md).
-
-## USB Cable
-I believe this is the biggest hurdle that has stopped anyone casually poking this device:
-- The stock USB connection is a male MicroUSB. The sort I would most commonly associate with a 2010 era phone charger.
-- Within the unit it connects with a JST connector (The cable end says HR 12). It is 1cm wide with 5 pins (5v, data+ and data-,ground, shield).
-- A molded grommet is attached to the cable and screwed down at the entry-point into the case.
-- Within my sheath the cable is colour-coded well. Red/Black/Green/White + outer shield
-
-The best (cheapest) method I have used is to take a regular USB-A cable and splice it onto the end that would plug into the 8831 base unit.
-- An adapter for plugging this isn't a regular PC is not common (i.e a reverse USB OTG) cable. 
-- There appears to be a "USB 2.0 Male to Micro USB Female Connector Adapter" which would most likely work.
-- The "USB-A male to USB-A male" does have some uses, but feels like a power extension cord with 2 male sockets (most use cases it is a bad idea).
-
-### USB Device Permission
-By default only root can open the device. This lets one group in as well, so the program using the screen does not need to run as root:
-
-```
-sudo groupadd --system dcu
-sudo usermod -aG dcu YOUR_USER      # log out and in again afterwards
+## How it fits together
+```mermaid
+flowchart LR
+    P1[Clock] <--> App
+    P2[Servers] <--> App
+    P3[Your plugin] <--> App
+    App[Softkey app<br>lays out pages, handles keys] <--> Kit[DCUKit<br>speaks the protocol]
+    Kit <-->|USB| Pad[Dial pad]
+    Kit <--> Sim[Pretend dial pad]
 ```
 
-Save the rules below, then reload with `sudo udevadm control --reload && sudo udevadm trigger`.
+- **A plugin says what to show, not how.** It sends "Plex is down" and the app lays that out for the screen, so every page looks right and plugins stay short.
+- **Each plugin is its own program.** If one crashes, only that one stops.
+- **Only changes are sent.** The screen is redrawn a row at a time, and comes back by itself after sleep or a pulled cable.
+- **One set of rules.** The Mac app and the Python driver are both tested against the same [exact bytes](protocol/vectors), taken from the original driver.
+
+## Roadmap
+**Now:** test all three hardware versions with the Mac app. **Next:** a version for Linux servers, running the same plugins. **Later:** an ESP32 version with a web page, powered over the network cable, so it needs no computer at all.
+
+[See the full roadmap](ROADMAP.md)
+
+## Helping out
+Ideas, plugins and test results are all welcome, especially from anyone with a V02 or V03. If you're changing code, start from the `dev` branch and run the tests:
 
 ```
-#/etc/udev/rules.d/99-lcd-keypad.rules
-#Product: Composite HID Mouse and CDC Serial Example (the dcu group has read/write)
-SUBSYSTEM=="usb", ATTRS{idVendor}=="1cbe", ATTRS{idProduct}=="0009", MODE="0660", GROUP="dcu"
-
-#Product: Device Firmware Upgrade (root only)
-SUBSYSTEM=="usb", ATTRS{idVendor}=="1cbe", ATTRS{idProduct}=="00ff", MODE="0600"
+python3 -m unittest discover tests      # the driver and simulator
+mac/scripts/test.sh                     # the Mac app
 ```
 
-### Security notes
-- Anyone who can open the device can read every key pressed and draw anything on the screen. That is why the rule names a group and does not use `MODE="0666"`.
-- The unit also appears as a serial port (`/dev/ttyACM0`) with a console that needs no password. Its `bdfu` command starts firmware update mode. On most systems the `dialout` group can open it, so be careful who is in that group.
-- Nothing proves who is pressing the keys. If a key does something disruptive, ask for confirmation first.
-- The last picture stays on the screen after your program ends. Call `dcu.lcd.clear()` first if it should not.
-- `1cbe:0009` is Texas Instruments' ID for its example code, so another TI based gadget may have it too.
+Please keep addresses, names and keys out of anything you share. Plugins should ask for those as settings.
 
-## Trying it without the hardware
-`simulator.py` stands in for the USB device and draws the screen to an image. It needs no DCU, only the packages in `requirements.txt`. Your program does not need to change:
+## Safety
+- Softkey never changes the dial pad's firmware, on purpose. A failed update could leave it dead.
+- A plugin can do anything any other program can. Only turn on ones you trust.
+- Nothing proves who is pressing the keys, so anything disruptive should ask first. [More security notes](PYTHON.md#security-notes).
 
-```
-python3 simulator.py example/system_info.py --keys "down down" --seconds 2 --save shot.png
-```
+## Thanks
+This is a fork of [mark-desborough/cisco-cp-8831-dcu-controller](https://github.com/mark-desborough/cisco-cp-8831-dcu-controller). Mark took the dial pad apart, worked out how to talk to it and shared the lot. None of this would exist without that work.
 
-The picture is updated as the screen changes, so you can leave it open in a viewer that reloads. Leave out `--seconds` to keep running until Ctrl+C. It can also be used from Python, see the top of the file.
+Much of the code added in this fork was written with Claude, an AI model made by Anthropic.
 
-It follows the notes in `protocol/`, so it cannot show real USB timing, what contrast looks like, or anything not yet written down.
-
-Tests: `python3 -m unittest discover tests`
-
-## Terminology
-| Term | Description |
-| :--- | :--- |
-| CP-8831-DCU-S= | Spare Cisco Unified IP Conference Phone 8831 Display Control Unit (DCU) |
-| Wired control panel | The panel allows easy control of the unit and viewing of the display without having to move the entire unit. |
-| Display | The conference station has a large high-resolution, graphical 3.5-inch backlit display (396 x 162 pixels). |
-| Display Control Unit | Written on the PCB as "Beignet - Display Control Unit (2) 1000705-00 Rev D" |
-
-## Specifications
-| Type | Measurement |
-| :--- | :--- |
-| Features | Adjustable display brightness (this is currently questionable as the contrast seems to be the only thing to adjust) | 
-| Dimensions | Control panel: 5.75 x 5.0 x 1.0 in. (14.61 x 12.7 x 2.54 cm) |
-| Weight | DCU 0.56 lbs. (253.0 grams) |
-| Display | 3.25 x 1.5 in. (8.26 x 3.81 cm); 396 x 162 pixels. |
-
-## Known Firmware Versions: 
-| Microcontroller | Phone Firmware package | Filename within rootfs | Firmware Version String |
-| --- | --- | --- | --- |
-| ST | cmterm-8831-sip.10-3-1SR6-4.cop.sgn | `/sbin/beignet_dcu_st.dfu` | Revolabs dcu dcu7938.9-3-2-1-01 @30333+Tue Jan 7 18:23:40 EST 2020 |
-| LM3S5R31 | cmterm-8831-sip.10-3-1SR6-4.cop.sgn | `/sbin/beignet_dcu.dfu` | Revolabs dcu dcu7938.9-3-2-1-01 @30333+Tue Jan 7 18:23:40 EST 2020 |
-| LM3S5R31 | sip8831.9-3-3-5 | unknown | Revolabs dcu dcu7938.9-3-2-1-01 @10543+Fri Mar 29 12:48:10 EDT 2013 |
-
-### Firmware hints:
-The Cisco 7937G is a variant of the Polycom IP 7000 and has the same programming instructions. The 7937G connects to the "Revolabs Single Channel System" via a 10-pin network cable. [Revolabs Ip Phone Ip7000 User Manual](https://usermanual.wiki/Revolabs/RevolabsIpPhoneIp7000UsersManual523886.1844482001.pdf)
-It almost looks from the dcu7938 designation this controller is the next iteration of the Cisco 7937G Unified IP Conference Station (CP-7937G). It does feature a lower resolution screen (255 x 128), but appears very similar in most ways (except for having a cable).
+[MIT licence](LICENSE). Not connected with or approved by Cisco. Cisco's names belong to Cisco and are only used here to say which hardware this works with.

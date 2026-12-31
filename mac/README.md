@@ -39,6 +39,7 @@ scripts/test.sh
 - **Volume and microphone:** these are the Mac's own, so they apply to every app. A few outputs (many monitors) have no volume to change, and a few microphones can't be muted. The app says so rather than pretending. If you quit while muted, the microphone stays muted.
 - **Locked or asleep:** the backlight goes off, your pages are hidden and only volume and mute work.
 - **In the dark:** the first key press only turns the light on.
+- **Now Playing:** an optional plugin for Music and Spotify. macOS asks before letting Softkey talk to each one. If you said no, change it in System Settings > Privacy & Security > Automation.
 - **Local network:** macOS may ask to allow this when you turn on a plugin like Servers. If you say no, everything looks down. Change it in System Settings > Privacy & Security > Local Network.
 
 ## Still to find out from a real unit

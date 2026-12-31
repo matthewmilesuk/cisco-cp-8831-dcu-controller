@@ -148,6 +148,15 @@ extension DialPadTests {
         #expect(plugin.alert == nil)
     }
 
+    @Test func nowPlayingWithNothingOpen() async throws {
+        // Never opens a player by itself. Only the page is checked, as someone may be listening to something.
+        let plugin = try Plugin(folder: repository.appending(path: "mac/Extras/now-playing"), isBuiltIn: false)
+        plugin.start(settings: [:])
+        try await wait("the page") { plugin.pages["track"]?.title == "Now Playing" }
+        #expect(plugin.log.isEmpty)
+        plugin.stop()
+    }
+
     @Test func aBrokenPluginOnlyStopsItself() async throws {
         let plugin = try Plugin(folder: folder("echo nonsense; echo oops >&2; exit 3"), isBuiltIn: false)
         plugin.start(settings: [:])

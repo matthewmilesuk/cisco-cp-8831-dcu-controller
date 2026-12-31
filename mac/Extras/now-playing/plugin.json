@@ -1,0 +1,11 @@
+{
+  "id": "now-playing",
+  "name": "Now Playing",
+  "summary": "The track, with play, pause and skip",
+  "version": "1.0",
+  "author": "Softkey",
+  "symbol": "music.note",
+  "run": ["sh", "plugin.sh"],
+  "pages": [{ "id": "track", "name": "Now Playing", "refresh": 2 }],
+  "uses": ["Music and Spotify. macOS asks you first."]
+}

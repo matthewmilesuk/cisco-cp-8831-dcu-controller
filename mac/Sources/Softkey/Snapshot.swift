@@ -26,10 +26,12 @@ import SwiftUI
             NSApp.activate()
             window.makeKeyAndOrderFront(nil)
             await check(model)
+            // These pictures go on the web, so leave out this Mac's address
+            if let own = model.plugins.first(where: { $0.id == "this-computer" }) { model.setOn(own, false) }
             let ending = dark ? "-dark" : ""
             for area in Area.allCases {
                 NotificationCenter.default.post(name: show, object: area)
-                if area == .pages { model.go(.page(PageID("this-computer", "load"))) }
+                if area == .pages { model.go(.page(PageID("clock", "timer"))); for key in [Key.one, .five, .three, .zero] { model.pad.press(key); try? await Task.sleep(for: .milliseconds(150)) } }
                 if area == .hardware { model.go(.home); for key in [Key.soft1, .soft2, .ok, .soft1] { model.pad.press(key); try? await Task.sleep(for: .milliseconds(150)) } }
                 try? await Task.sleep(for: .seconds(2.5))
                 capture(window, to: folder.appending(path: "\(area)\(ending).png"))
@@ -42,6 +44,18 @@ import SwiftUI
                 model.go(.page(PageID("servers", "all")))
                 try? await Task.sleep(for: .seconds(2))
                 capture(window, to: folder.appending(path: "servers\(ending).png"))
+            }
+            // A made-up track, as opening Music here would be rude
+            let sample = AppModel.pluginFolder.appending(path: "sample")
+            try? FileManager.default.createDirectory(at: sample, withIntermediateDirectories: true)
+            try? #"{"id":"sample","name":"Sample","summary":"","version":"1","run":["sh","plugin.sh"],"pages":[{"id":"p","name":"Now Playing"}]}"#.write(to: sample.appending(path: "plugin.json"), atomically: true, encoding: .utf8)
+            try? #"echo '{"type":"page","page":"p","content":{"title":"Now Playing","detail":"Music","big":"Copper Kettle","lines":["The Pretend Trio","1:23 of 4:05"],"keys":["Previous","Pause","Next"]}}'; cat >/dev/null"#.write(to: sample.appending(path: "plugin.sh"), atomically: true, encoding: .utf8)
+            model.loadPlugins()
+            if let plugin = model.plugins.first(where: { $0.id == "sample" }) {
+                model.setOn(plugin, true)
+                model.go(.page(PageID("sample", "p")))
+                try? await Task.sleep(for: .seconds(1.5))
+                capture(window, to: folder.appending(path: "music\(ending).png"))
             }
             NotificationCenter.default.post(name: settings, object: nil)
             try? await Task.sleep(for: .seconds(2))
@@ -72,7 +86,7 @@ import SwiftUI
         guard let unit = model.pad.connection as? SimulatedDCU else { return print("FAIL no pretend unit") }
         await pause(1)
         expect("starts on home, lit", model.route == .home && unit.current.backlight)
-        expect("basics on, optional off", model.plugins.allSatisfy { model.isOn($0) == (model.group(of: $0) == .basic) } && model.plugins.count == 3)
+        expect("basics on, optional off", model.plugins.allSatisfy { model.isOn($0) == (model.group(of: $0) == .basic) } && model.plugins.count == 4)
         expect("optional pages stay out of the way", !model.allPages.contains { $0.plugin == "servers" })
         await press(.soft1); await press(.five); await press(.nine)
         expect("timer opens and takes digits", model.plugin(of: PageID("clock", "timer"))?.pages["timer"]?.big == "0:59")

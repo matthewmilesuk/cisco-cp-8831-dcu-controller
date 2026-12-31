@@ -292,6 +292,9 @@ final class AppModel {
         if on {
             saved.off.remove(plugin.id)
             if !plugin.isBuiltIn { saved.on.insert(plugin.id) }
+            // Give it a number key if one is free, so it can be opened straight away
+            if let first = plugin.manifest.pages.first, !saved.slots.values.contains(where: { $0.plugin == plugin.id }),
+               let free = (1...9).first(where: { saved.slots["\($0)"] == nil }) { saved.slots["\(free)"] = PageID(plugin.id, first.id) }
         } else {
             saved.on.remove(plugin.id)
             if plugin.isBuiltIn { saved.off.insert(plugin.id) }
