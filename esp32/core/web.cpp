@@ -149,7 +149,7 @@ WebReply Web::handle(const WebRequest &request) {
     auto reply = answer(request);
     auto add = [&](const char *name, const char *value) { reply.headers.emplace_back(name, value); };
     if (starts_with(reply.type, "text/html"))
-        add("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; form-action 'none'; base-uri 'none'; frame-ancestors 'none'");
+        add("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; font-src 'self'; img-src 'self' data:; form-action 'none'; base-uri 'none'; frame-ancestors 'none'");
     if (starts_with(request.path, "/api/")) add("Cache-Control", "no-store");
     add("X-Content-Type-Options", "nosniff");
     add("X-Frame-Options", "DENY");
@@ -170,7 +170,7 @@ WebReply Web::answer(const WebRequest &request) {
         for (auto &file : files_) {
             if (path != file.path) continue;
             auto tag = "\"" + app_.version() + "\"";
-            WebReply reply{200, file.type, "", {{"ETag", tag}, {"Cache-Control", "no-cache"}}};
+            WebReply reply{200, file.type, "", {{"ETag", tag}, {"Cache-Control", ends_with(path, ".woff2") ? "public, max-age=31536000, immutable" : "no-cache"}}};
             if (request.header("if-none-match") == tag) { reply.status = 304; return reply; }
             reply.headers.emplace_back("Content-Encoding", "gzip");
             reply.body = file.data;
@@ -202,12 +202,23 @@ WebReply Web::answer(const WebRequest &request) {
     if (path == "/api/login" && is_post) return sign_in(request, body);
     if (starts_with(path, "/api/setup") && is_post) return first_time(request, body);
     bool is_wifi = starts_with(path, "/api/wifi");
-    if (!is_in(request) && !(is_wifi && request.over_hotspot)) return WebReply::problem("Log in first.", 401);
+    if (!is_in(request) && !(is_wifi && request.over_hotspot)) return WebReply::problem("Sign in first.", 401);
 
     if (is_wifi) return wifi(is_get ? "" : path.substr(9), body);
     if (is_get) {
         if (path == "/api/all") return everything();
         if (path == "/api/screen") return screen(request, false);
+        if (path == "/api/history") {
+            std::string readings;
+            app_.call([&] { readings = app_.history().readings(parameter(request.query, "range"), platform::now_ms()); });
+            if (readings.empty()) return WebReply::problem("Ask for live, hour or day.");
+            return {200, "application/json", readings, {}};
+        }
+        if (path == "/api/activity") {
+            Json events;
+            app_.call([&] { events = app_.history().events(platform::now_ms()); });
+            return WebReply::json(Json::object({{"events", events}, {"up", double(platform::now_ms() / 1000)}, {"most", History::MOST_EVENTS}}));
+        }
         if (path == "/api/zones") return {200, "text/plain", zone_names(), {}};
         if (path == "/api/plugin/found") return pending();
         if (path == "/api/update/state") return WebReply::json(app_.updater().state());
@@ -254,7 +265,7 @@ WebReply Web::answer(const WebRequest &request) {
         if (!is_password(body["old"].text())) { failed(request.from); return WebReply::problem("That isn't the present password.", 403); }
         if (body["new"].text().size() < SHORTEST_PASSWORD || body["new"].text().size() > 200) return WebReply::problem("Use at least 8 letters or numbers.");
         set_password(body["new"].text());
-        { std::lock_guard lock(lock_); sessions_.clear(); }     // everywhere else has to log in again
+        { std::lock_guard lock(lock_); sessions_.clear(); }     // everywhere else has to sign in again
         return let_in();
     }
     if (path == "/api/logout") {
@@ -278,7 +289,7 @@ WebReply Web::answer(const WebRequest &request) {
 
 bool Web::may_update(const WebRequest &request, WebReply &reply) {
     if (auto why = why_not(request); !why.empty()) reply = WebReply::problem(why, 403);
-    else if (!is_in(request)) reply = WebReply::problem("Log in first.", 401);
+    else if (!is_in(request)) reply = WebReply::problem("Sign in first.", 401);
     else return true;
     return false;
 }
@@ -371,7 +382,7 @@ WebReply Web::everything() {
             }
             for (auto &message : plugin->messages) messages.add(message);
             auto &allowed = config["plugins"][m.id]["everywhere"];
-            one.set("on", app_.is_on(*plugin)).set("running", plugin->script != nullptr).set("problem", plugin->problem).set("builtIn", plugin->is_built_in)
+            one.set("on", app_.is_on(*plugin)).set("running", plugin->script != nullptr).set("problem", plugin->problem).set("alert", clean_utf8(plugin->alert)).set("builtIn", plugin->is_built_in)
                 .set("basic", plugin->is_basic).set("source", plugin->source).set("pages", pages).set("settings", settings).set("messages", messages)
                 .set("everywhereOn", !allowed.is(Json::Bool) || allowed.flag()).set("reaches", list_of(m.places(values)))
                 .set("memory", plugin->script ? double(plugin->script->memory()) : 0);
@@ -382,6 +393,8 @@ WebReply Web::everything() {
         for (auto &key : config["apiKeys"].items()) api.add(Json::object({{"id", key["id"]}, {"name", key["name"]}}));
         out = Json::object({{"name", app_.name()}, {"version", app_.version()}, {"plugins", plugins}, {"keys", keys}, {"apiKeys", api}, {"about", app_.machine().about()},
                             {"pad", app_.pad_connected()}, {"padRemark", app_.pad_remark()}, {"clock", app_.clock_text()}});
+        if (auto degrees = app_.machine().temperature()) out.set("degrees", *degrees);
+        if (auto signal = app_.machine().signal(); signal && app_.network().kind() == Network::Wireless) out.set("signal", WifiPlace{"", *signal, false, ""}.strength());
         out.set("settings", Json::object({{"zone", config["zone"].text("Etc/UTC")}, {"timeServer", config["timeServer"].text("pool.ntp.org")}, {"hours", config["hours"].text("24")},
                                           {"contrast", config["contrast"].number(15)}, {"dimAfter", config["dimAfter"].number(15)}, {"usb", config["usb"].text("1cbe:0009")},
                                           {"webName", config["webName"].text()}, {"dailyCheck", config["dailyCheck"].flag()}, {"hostName", host_name(app_.name())}}));

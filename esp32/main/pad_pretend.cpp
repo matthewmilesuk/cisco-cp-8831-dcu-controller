@@ -19,7 +19,6 @@
 #include <memory>
 #include <utility>
 
-#include "driver/temperature_sensor.h"
 #include "driver/uart.h"
 #include "driver/usb_serial_jtag.h"
 #include "driver/usb_serial_jtag_vfs.h"
@@ -83,14 +82,11 @@ static void run(void *) {
     KeyReader keys;
     std::string line;
     bool plugged = true;
-    temperature_sensor_handle_t warmth = nullptr;
-    temperature_sensor_config_t range = TEMPERATURE_SENSOR_CONFIG_DEFAULT(-10, 80);
 #if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
     usb_serial_jtag_driver_config_t config = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
     config.tx_buffer_size = config.rx_buffer_size = 4096;
     ESP_ERROR_CHECK(usb_serial_jtag_driver_install(&config));
     usb_serial_jtag_vfs_use_driver();
-    if (temperature_sensor_install(&range, &warmth) == ESP_OK) temperature_sensor_enable(warmth);
 #else
     ESP_ERROR_CHECK(uart_driver_install(UART_NUM_0, 1024, 0, 0, nullptr, 0));
 #endif
@@ -123,11 +119,10 @@ static void run(void *) {
                 screen->forget();
                 app->pad_changed(plugged, plugged ? "Pretend dial pad" : "Not plugged in");
             } else if (line == "health") {
-                float degrees = 0;
-                if (warmth) temperature_sensor_get_celsius(warmth, &degrees);
+                double degrees = 0;
                 Json about;
                 std::string shown;
-                app->call([&] { about = app->machine().about(); shown = app->clock_text(); });
+                app->call([&] { about = app->machine().about(); degrees = app->machine().temperature().value_or(0); shown = app->clock_text(); });
                 printf("health %.1f C, clock %lld shown as \"%s\" %s\n", degrees, static_cast<long long>(time(nullptr)), shown.c_str(), about.write().c_str());
             } else if (starts_with(line, "lookup ")) {
                 addrinfo want{}, *found = nullptr;

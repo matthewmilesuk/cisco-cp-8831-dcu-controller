@@ -105,6 +105,9 @@ class BoardTest(unittest.TestCase):
         status, headers, page = site.ask('GET', '/')
         self.assertEqual((status, headers['Content-Encoding']), (200, 'gzip'))
         self.assertIn("default-src 'none'", headers['Content-Security-Policy'])
+        sizes = {path: len(site.ask('GET', path)[2]) for path in ('/', '/design.css', '/softkey.css', '/app.js', '/inter.woff2')}
+        print(f'The website is {sum(sizes.values()) / 1024:.0f} KB as sent: {sizes}')
+        self.assertIn('immutable', site.ask('GET', '/inter.woff2')[1]['Cache-Control'])
 
     def test_2_login(self):
         self.site.fine('/api/logout')
@@ -249,6 +252,17 @@ class BoardTest(unittest.TestCase):
         print(f'\nHome Assistant plugin uses {memory / 1024:.0f} KB. Free: {about["freeMemory"] / 1048576:.1f} of {about["totalMemory"] / 1048576:.1f} MB, and {about["freeFast"] / 1024:.0f} KB fast (least {about["leastFast"] / 1024:.0f})')
         site.fine('/api/plugin/switch', {'id': 'home-assistant', 'on': False})
 
+    def test_5_history(self):
+        """QEMU has no temperature sensor, so that has to be a gap and not a number"""
+        for name, count in (('live', 150), ('hour', 240), ('day', 720)):
+            history = self.site.get(f'/api/history?range={name}')[1]
+            self.assertEqual((len(history['degrees']), len(history['link']), history['now']), (count, count, 'c'))
+            self.assertEqual(set(history['degrees']), {None})
+        events = [one['text'] for one in self.site.get('/api/activity')[1]['events']]
+        self.assertEqual(events[-1], 'The power came on')
+        self.assertIn('Network cable connected', events)
+        self.assertNotIn('horse', ' '.join(events))
+
     def test_6_a_link(self):
         """Over real https, with a certificate made for the tests"""
         data = plugin('show("main", { big: "Linked" })', id='linked')
@@ -308,8 +322,9 @@ class BoardTest(unittest.TestCase):
         self.site.until(lambda: sum('Calling app_main' in line for line in self.lines) > before, 'it restarts', 30)
         time.sleep(2)
         self.answers()
-        self.assertEqual(self.site.get('/api/all')[0], 401)         # everyone has to log in again
+        self.assertEqual(self.site.get('/api/all')[0], 401)         # everyone has to sign in again
         self.site.fine('/api/login', {'password': PASSWORD})
+        self.assertEqual(self.site.get('/api/activity')[1]['events'][-1]['text'], 'Softkey restarted')     # and nothing from before
         self.assertFalse(self.site.plugin('test')['on'])
         self.site.fine('/api/plugin/switch', {'id': 'test', 'on': True})
         self.site.press('soft4', self.site.plugin('test')['pages'][0]['slot'])

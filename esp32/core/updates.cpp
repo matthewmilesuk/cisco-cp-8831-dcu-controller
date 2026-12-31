@@ -92,12 +92,18 @@ void Updater::install() {
         now = shared_->state;
     }
     app_.workers().add([this, release = *now.release] {
-        auto fail = [&](const std::string &why) { set({"problem", why, {}}); };
+        auto fail = [&](const std::string &why) {
+            set({"problem", why, {}});
+            app_.post([this, why] { app_.history().event(platform::now_ms(), History::Updates, History::Failed, "The update didn't work. " + why); });
+        };
         auto file = get(release.file, release.size, 180);
         if (file.status != 200) return fail(file.error == "The reply is too big" ? "The file isn't the size it should be, so it wasn't installed." : "Couldn't fetch it from GitHub. Nothing was changed.");
         if (file.body.size() != release.size || hex(platform::sha256(file.body)) != release.sha256) return fail("The file isn't the one that was promised, so it wasn't installed.");
         app_.machine().install(std::move(file.body), [this](std::string problem) {
-            if (!problem.empty()) return set({"problem", problem, {}});
+            if (!problem.empty()) {
+                set({"problem", problem, {}});
+                return app_.post([this, problem] { app_.history().event(platform::now_ms(), History::Updates, History::Failed, "The update didn't work. " + problem); });
+            }
             app_.post([this] { app_.machine().restart(); });
         });
     });

@@ -5,7 +5,7 @@ MONO := $(HERE)../components/monocypher/src/src
 QR := $(HERE)../components/qrcodegen/src/c
 QUICKJS ?= $(HERE)../components/quickjs/src
 CXXFLAGS := -std=c++20 -Wall -Wextra -g -O1 $(EXTRA) -I$(HERE)../core -isystem $(QUICKJS) -isystem $(MONO) -isystem $(QR) -isystem $(MONO)/optional
-CORE := app json network packets pages plugin script text typing updates web web_address wifi_setup zones
+CORE := app history json network packets pages plugin script text typing updates web web_address wifi_setup zones
 ENGINE := quickjs libregexp libunicode cutils xsum
 OBJECTS := $(CORE:%=$(OUT)/%.o) $(OUT)/qrcodegen.o $(OUT)/monocypher.o $(OUT)/monocypher-ed25519.o $(ENGINE:%=$(OUT)/%.o) $(OUT)/built_in.o $(OUT)/font.o $(OUT)/host.o
 

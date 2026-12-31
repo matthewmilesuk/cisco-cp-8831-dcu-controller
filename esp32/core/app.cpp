@@ -77,11 +77,17 @@ App::App(std::string folder, std::vector<BuiltIn> built_ins, Machine &machine, s
 // Running
 
 void App::run() {
+    auto [state, why] = machine_.why_started();
+    history_.event(platform::now_ms(), History::Starts, state, why);
+    note_version();
     apply_settings();
     network_.start({config_["wifi"]["name"].text(), config_["wifi"]["password"].text()}, platform::now_ms());
     for (auto &plugin : plugins_) {
         if (!is_on(*plugin)) continue;
-        if (crashes_ >= 3 && !plugin->is_basic) plugin->problem = "Not started, as Softkey kept crashing. Restart it to try again.";
+        if (crashes_ >= 3 && !plugin->is_basic) {
+            plugin->problem = "Not started, as Softkey kept crashing. Restart it to try again.";
+            history_.event(platform::now_ms(), History::Plugins, History::Failed, plugin->problem, plugin->manifest.name);
+        }
         else start(*plugin);
     }
     show();
@@ -135,6 +141,7 @@ void App::tick() {
     int64_t now = platform::now_ms();
     if (on_tick) on_tick();
     network_.tick(now);
+    watch_network(now);
     updater_.tick(now);
     // Once each time there is no way on, and only if nobody is doing something else
     if (network_.kind() != Network::Offline) offered_wifi_ = false;
@@ -146,7 +153,10 @@ void App::tick() {
     if (code_until_ && now >= code_until_) show_code("");
     std::erase_if(api_alerts_, [&](auto &one) { return one.second.second && now >= one.second.second; });
     for (auto &plugin : plugins_) {
-        if (plugin->retry_at && now >= plugin->retry_at) start(*plugin);
+        if (plugin->retry_at && now >= plugin->retry_at) {
+            start(*plugin);
+            history_.event(now, History::Plugins, History::Plain, "Started again", plugin->manifest.name);
+        }
         if (plugin->store_at && now >= plugin->store_at) save_store(*plugin);
         if (plugin->script && plugin->failures && now - plugin->started_at > 600 * SECOND) plugin->failures = 0;
     }
@@ -157,6 +167,53 @@ void App::tick() {
     }
     int64_t dim_after = int64_t(config_["dimAfter"].number(15)) * 60 * SECOND;
     if (dim_after && !is_dim_ && now - last_use_ > dim_after) is_dim_ = true;
+}
+
+void App::watch_network(int64_t now) {
+    list_network_changes(now);
+    auto kind = network_.kind();
+    auto signal = kind == Network::Wireless ? machine_.signal() : std::nullopt;
+    auto link = kind == Network::Wired ? History::Cable : kind == Network::Offline ? (lost_ != Network::Offline ? History::Lost : History::None) :
+                signal && WifiPlace{"", *signal, false, ""}.strength() == 0 ? History::Weak : History::Good;
+    history_.reading(now, machine_.temperature(), link);
+}
+
+/// Being offline for a moment is normal while someone changes the Wi-Fi, so that isn't called losing it
+void App::list_network_changes(int64_t now) {
+    auto kind = network_.kind();
+    auto say = [&](History::State state, const char *text) { history_.event(now, History::Connection, state, text); };
+    if (network_.is_trying()) return;
+    if (std::exchange(had_tried_, network_.trials()) != network_.trials()) {
+        if (network_.successes() != had_worked_) {
+            say(History::Working, kind == Network::Wired ? "New Wi-Fi saved, for when the cable is out" : "Joined new Wi-Fi");
+            was_on_ = kind;
+            lost_ = Network::Offline;
+        } else {
+            if (!network_.trial_problem().empty()) say(History::Look, "The new Wi-Fi didn't work");
+            settling_until_ = now + 30 * SECOND;       // it goes back to the one before
+        }
+        had_worked_ = network_.successes();
+    }
+    if (kind == was_on_ || (kind == Network::Offline && now < settling_until_)) return;
+    if (kind == Network::Wired) say(History::Working, "Network cable connected");
+    else if (kind == Network::Wireless) say(History::Working, lost_ == Network::Wireless ? "Joined Wi-Fi again" : was_on_ == Network::Wired ? "Network cable unplugged. Now on Wi-Fi" : "Joined Wi-Fi");
+    else if (was_on_ == Network::Wired) say(History::Failed, "Network cable unplugged");
+    else if (network_.wifi_name().empty()) say(History::Plain, "Wi-Fi forgotten");
+    else say(History::Failed, "Lost Wi-Fi");
+    lost_ = kind == Network::Offline && (was_on_ == Network::Wired || !network_.wifi_name().empty()) ? was_on_ : Network::Offline;
+    was_on_ = kind;
+}
+
+/// Says so if this isn't the version that was here last time
+void App::note_version() {
+    auto before = config_["lastVersion"].text();
+    if (before == version_) return;
+    if (!before.empty()) {
+        bool newer = is_newer(version_, before);
+        history_.event(platform::now_ms(), History::Updates, newer ? History::Working : History::Look, (newer ? "Updated from " : "Went back from ") + before + " to " + version_);
+    }
+    config_.set("lastVersion", version_);
+    save();
 }
 
 void App::pad_changed(bool connected, const std::string &remark) {
@@ -364,7 +421,10 @@ void App::hear(const std::string &id, int run_number, const Json &message) {
             return;
         }
         if (text.empty() && answering_ == id) flash_until_ = 0;
-        if (!text.empty() && text != from->alert) wake();
+        if (!text.empty() && text != from->alert) {
+            wake();
+            history_.event(now, History::Alert, History::Look, clean_utf8(text), from->manifest.name);
+        }
         from->alert = text;
     } else if (type == "home") {
         if (route_.kind == Route::Page && route_.plugin == id) go({});
@@ -379,6 +439,7 @@ void App::hear(const std::string &id, int run_number, const Json &message) {
         say(why);
         halt(*from);
         from->problem = split(why, '\n')[0];
+        history_.event(now, History::Plugins, History::Failed, (starts_with(from->problem, "Stopped") ? "" : "Stopped: ") + clean_utf8(from->problem), from->manifest.name);
         from->retry_at = now + std::min(RESTART_AFTER << std::min(from->failures++, 6), 3600 * SECOND);
     }
 }
@@ -540,7 +601,10 @@ void App::show_code(const std::string &code) {
 
 void App::api_alert(const std::string &from, const std::string &text, int seconds) {
     if (text.empty()) { api_alerts_.erase(from); return; }
-    if (api_alerts_[from].first != text) wake();
+    if (api_alerts_[from].first != text) {
+        wake();
+        history_.event(platform::now_ms(), History::Alert, History::Look, text, from == "updates" ? "Softkey" : from);
+    }
     api_alerts_[from] = {text, seconds > 0 ? platform::now_ms() + seconds * SECOND : 0};
 }
 

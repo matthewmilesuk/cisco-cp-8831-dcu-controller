@@ -3,10 +3,12 @@ Everything but the board itself, on this computer:
 
     ./fetch.sh && make -f tests/Makefile && python3 -m unittest discover -s tests -p test_host.py
 """
+import gzip
 import http.server
 import json
 import os
 import random
+import re
 import subprocess
 import tempfile
 import threading
@@ -161,6 +163,29 @@ class FirstTimeTest(Running):
         self.assertEqual(self.site.post('/api/setup', {'code': code, 'password': PASSWORD})[0], 429)
 
 
+class DesignTest(unittest.TestCase):
+    """The website's looks come from one file, which is never edited here"""
+
+    def test_names_and_colours(self):
+        web = ESP / 'web'
+        design, ours, script, page = ((web / name).read_text() for name in ('design.css', 'softkey.css', 'app.js', 'index.html'))
+        self.assertEqual(sha256(design.encode()).hexdigest(), '6a1f35ea2062f1acc1732466acf7599555a0eaf27434f3607e1aee9c51acb0e9')
+        for text in (ours, script):
+            for name in set(re.findall(r'--(?:bm|sk)-[a-z0-9-]+', text)):
+                self.assertIn(f'{name}:', design + ours, name)
+        parts = set(re.findall(r'\.(bm-[a-z]+)', design))
+        for name in set(re.findall(r"\bbm-[a-z]+\b", re.sub(r'--bm-[a-z0-9-]+', '', script))):
+            self.assertIn(name, parts)
+        # No colours but the dial pad's own, in one place
+        plain = re.sub(r'--sk-[a-z-]+:#[0-9a-f]{6}', '', ours)
+        for text in (plain, script):
+            self.assertEqual(re.findall(r"#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b|\brgba?\(|\bhsla?\(", text), [])
+        # Nothing is fetched from anywhere else
+        for text in (design, ours, page.replace('http://www.w3.org/2000/svg', '')):
+            self.assertNotIn('http', text)
+        self.assertEqual(re.findall(r"(?:fetch|ask|open|url)\(\s*['\"`]https?:", script), [])
+
+
 class WebsiteTest(Running):
     def setUp(self):
         super().setUp()
@@ -209,6 +234,84 @@ class WebsiteTest(Running):
         self.assertEqual((status, headers['Content-Encoding']), (200, 'gzip'))
         self.assertEqual(self.site.ask('GET', '/', headers={'If-None-Match': headers['ETag']})[0], 304)
         self.assertEqual(self.site.ask('GET', '/../settings.json')[0], 404)
+        self.assertIn("font-src 'self'", headers['Content-Security-Policy'])
+        # The font is the largest part, so a browser only asks for it once
+        status, headers, data = Site(port).ask('GET', '/inter.woff2')
+        self.assertEqual((status, headers['Content-Type'], gzip.decompress(data)[:4]), (200, 'font/woff2', b'wOF2'))
+        self.assertIn('immutable', headers['Cache-Control'])
+        self.assertIn(b'SIL Open Font License', gzip.decompress(self.site.ask('GET', '/inter-licence.txt')[2]))
+        total = sum(len(self.site.ask('GET', path)[2]) for path in ('/', '/design.css', '/softkey.css', '/app.js', '/inter.woff2'))
+        self.assertLess(total, 100 * 1024)
+
+    def events(self):
+        return [(one['kind'], one['state'], one['text'], one['from']) for one in self.site.get('/api/activity')[1]['events']]
+
+    def test_history(self):
+        site = self.site
+        for path in ('/api/history?range=live', '/api/activity'):
+            self.assertEqual(Site(port).ask('GET', path)[0], 401, path)
+        self.assertEqual(site.ask('GET', '/api/history?range=week')[0], 400)
+        self.assertNotIn('degrees', site.get('/api/all')[1])
+        self.assertEqual(set(site.get('/api/history?range=live')[1]['degrees']), {None})
+        self.tell('warm 51.8')
+        live = site.until(lambda: (now := site.get('/api/history?range=live')[1])['degrees'][-1] and now, 'a reading')
+        self.assertEqual((live['degrees'][-1], live['now'], len(live['degrees']), len(live['link'])), (51.8, 'c', 150, 150))
+        self.assertEqual(site.get('/api/all')[1]['degrees'], 51.8)
+        self.tell('warm')
+        site.until(lambda: site.get('/api/history?range=live')[1]['degrees'][-1] is None, 'a gap')
+
+    def test_network_changes(self):
+        site = self.site
+        site.until(lambda: ('network', 'good', 'Network cable connected', '') in self.events(), 'the cable')
+        site.fine('/api/wifi/join', {'name': 'Home', 'password': 'correct horse'})
+        site.until(lambda: ('network', 'good', 'New Wi-Fi saved, for when the cable is out', '') in self.events(), 'saved')
+        self.tell('unwired')
+        # It looks once a second, so it may or may not see the moment in between
+        site.until(lambda: self.events()[0][2] in ('Joined Wi-Fi', 'Network cable unplugged. Now on Wi-Fi'), 'on Wi-Fi')
+        self.assertEqual(site.get('/api/all')[1]['signal'], 3)
+        self.tell('signal -85')
+        site.until(lambda: site.get('/api/history?range=live')[1]['now'] == 'w', 'weak')
+        self.tell('drop')
+        site.until(lambda: self.events()[0][:3] == ('network', 'bad', 'Lost Wi-Fi'), 'lost')
+        self.assertIn('l', site.get('/api/history?range=day')[1]['link'])
+        site.until(lambda: self.events()[0][2] == 'Joined Wi-Fi again', 'and back')
+        # A wrong password for another is not losing the one it had
+        site.fine('/api/wifi/join', {'name': 'Home', 'password': 'wrong horse'})
+        site.until(lambda: self.events()[0][2] == "The new Wi-Fi didn't work", 'the wrong password')
+        time.sleep(2.5)
+        self.assertEqual(self.events()[0][2], "The new Wi-Fi didn't work")
+        said = json.dumps(site.get('/api/activity')[1])
+        self.assertNotIn('horse', said)
+        self.assertNotIn('Home', said)
+
+    def test_what_is_listed(self):
+        site = self.site
+        self.assertEqual(self.events()[-1][:3], ('start', '', 'Softkey started'))
+        site.add(plugin('on("key", key => { if (key === "1") alert("Oven is hot"); if (key === "2") for (;;) ; if (key === "5") alert("") })'))
+        site.press('soft4', '2', '1')
+        site.until(lambda: self.events()[0] == ('alert', 'warn', 'Oven is hot', 'Sample'), 'the alert')
+        self.assertEqual(site.plugin('test')['alert'], 'Oven is hot')
+        site.press('5', '1')
+        site.until(lambda: site.get('/api/activity')[1]['events'][0].get('times') == 2, 'counted')
+        site.press('2')
+        site.until(lambda: self.events()[0][:2] == ('plugin', 'bad') and 'Stopped' in self.events()[0][2], 'the problem')
+        before = self.events()
+        site.press('ok', 'soft2', '1', '2', '3', 'soft1')                   # keys are nobody's business
+        self.keys('soft4', '5', 'ok')
+        self.assertEqual(self.events(), before)
+        key = site.fine('/api/apikey/make', {'name': 'Doorbell'})['key']
+        Site(port).ask('POST', '/api/v1/alert', {'text': 'Someone is at the door'}, headers={'Authorization': f'Bearer {key}'}, own=False)
+        self.assertEqual(self.events()[0], ('alert', 'warn', 'Someone is at the door', 'Doorbell'))
+        self.assertEqual(Site(port).ask('GET', '/api/activity', headers={'Authorization': f'Bearer {key}'})[0], 401)
+        # A new version says so, and one that was put back does too. The rest is gone.
+        for version, state, words in (('0.2.0', 'good', 'Updated from 0.1.0 to 0.2.0'), ('0.1.9', 'warn', 'Went back from 0.2.0 to 0.1.9')):
+            self.end()
+            self.extra = {'SOFTKEY_TEST_VERSION': version}
+            self.begin()
+            self.site.fine('/api/login', {'password': PASSWORD})
+            events = self.events()
+            self.assertEqual(events[-2:], [('update', state, words, ''), ('start', '', 'Softkey started', '')])
+            self.assertNotIn('alert', [one[0] for one in events])
 
     def test_settings(self):
         site = self.site

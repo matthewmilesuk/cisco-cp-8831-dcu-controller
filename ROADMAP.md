@@ -59,6 +59,7 @@ V01, V02 and V03 units are on their way. For each one:
 - [x] Plugins run on the chip itself
 - [x] Pages, plugins and keys, with nothing else needed
 - [x] A website with a login: plugins, settings, Wi-Fi and updates
+- [x] An Overview on it, with the chip's temperature and a list of what has happened
 - [x] Runs on a real Waveshare ESP32-S3-ETH
 - [ ] A real dial pad plugged into it
 - [x] Joining a real Wi-Fi network, set up from a phone

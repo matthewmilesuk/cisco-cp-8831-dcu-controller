@@ -1,5 +1,5 @@
 set(core ${CMAKE_CURRENT_LIST_DIR}/../core)
-set(parts app json network packets pages plugin script text typing updates web web_address wifi_setup zones)
+set(parts app history json network packets pages plugin script text typing updates web web_address wifi_setup zones)
 list(TRANSFORM parts PREPEND ${core}/)
 list(TRANSFORM parts APPEND .cpp)
 set(built_in ${CMAKE_CURRENT_BINARY_DIR}/built_in.cpp)

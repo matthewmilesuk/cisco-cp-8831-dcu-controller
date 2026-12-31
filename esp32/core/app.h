@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "history.h"
 #include "json.h"
 #include "network.h"
 #include "packets.h"
@@ -40,6 +41,10 @@ public:
     /// {dns: the servers that names are looked up with, timeAgo: seconds since the time was last set, or none if it never was}
     virtual Json connection() { return Json::object(); }
     virtual void log(const std::string &) {}
+    // Readings for the website. Nothing, if this one can't take them.
+    virtual std::optional<double> temperature() { return std::nullopt; }                       // of the chip, in °C
+    virtual std::optional<int> signal() { return std::nullopt; }                               // of the Wi-Fi it is on, in dBm
+    virtual std::pair<History::State, std::string> why_started() { return {History::Plain, "Softkey started"}; }
 };
 
 struct Plugin {
@@ -115,6 +120,7 @@ public:
     Machine &machine() { return machine_; }
     Workers &workers() { return workers_; }
     Updater &updater() { return updater_; }
+    History &history() { return history_; }
     const std::string &version() const { return version_; }
     bool pad_connected() const { return pad_; }
     const std::string &pad_remark() const { return pad_remark_; }
@@ -139,6 +145,9 @@ private:
     void halt(Plugin &plugin);
     void save_store(Plugin &plugin);
     void tick();
+    void watch_network(int64_t now);                    // for the website's graph, and its list of what happened
+    void list_network_changes(int64_t now);
+    void note_version();
     void wake();
     void go(Route route);
     void refresh();
@@ -160,6 +169,7 @@ private:
     Machine &machine_;
     Network network_;
     Workers workers_;
+    History history_;
     Updater updater_{*this};
     Json config_ = Json::object();
     std::vector<std::unique_ptr<Plugin>> plugins_;
@@ -170,6 +180,10 @@ private:
     std::map<std::string, std::pair<std::string, int64_t>> api_alerts_;
     int64_t last_use_ = 0, refreshed_ = 0, code_until_ = 0, flash_until_ = 0, answer_until_ = 0;
     bool is_dim_ = false, pad_ = false, offered_wifi_ = false, stopping_ = false;
+    Network::Kind was_on_ = Network::Offline;           // when watch_network() last looked
+    Network::Kind lost_ = Network::Offline;             // which way on has gone, or Offline for neither
+    int had_tried_ = 0, had_worked_ = 0;
+    int64_t settling_until_ = 0;
     int crashes_;                                       // after three, plugins that aren't basics aren't started. After six, added ones aren't even read.
 
     std::mutex lock_;
