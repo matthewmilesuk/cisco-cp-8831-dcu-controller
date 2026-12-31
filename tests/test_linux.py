@@ -200,6 +200,7 @@ class LinuxTest(unittest.TestCase):
             sim.press(code[1])
             wait('the key', lambda: keys() == [('soft3', None), ('soft2', True)])
             self.assertIsNone(app.question)
+            time.sleep(0.1)     # the code may have ended in 5, and the same key again at once is taken as a bounce
             sim.press('5')      # numbers can need it too
             wait('the next question', lambda: app.question and app.question.text == 'Stop it?')
 
