@@ -8,7 +8,7 @@ import usb.util
 import threading
 import time
 import struct
-from queue import Queue
+from queue import Empty, Queue
 from PIL import Image, ImageFont, ImageDraw
  
 VID = 0x1cbe
@@ -222,7 +222,7 @@ class KeypressListener:
         """
         try:
             return self.queue.get(timeout=timeout)
-        except:
+        except Empty:
             return None
     
     def stop(self):
