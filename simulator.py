@@ -250,7 +250,11 @@ def main():
             if finished.wait(args.gap):
                 return
             sim.press(key)
-        if args.seconds is not None and not finished.wait(args.seconds):
+        if args.seconds is None or finished.wait(args.seconds):
+            return
+        # Ask again if need be: a bare "except:" in the program can swallow Ctrl+C
+        os.kill(os.getpid(), signal.SIGINT)
+        while not finished.wait(2):
             os.kill(os.getpid(), signal.SIGINT)
 
     painter = threading.Thread(target=keep_picture_current, daemon=True)
