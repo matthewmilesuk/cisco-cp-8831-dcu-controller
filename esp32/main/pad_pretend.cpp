@@ -4,10 +4,12 @@
 //   screen           prints what it shows, in hex
 //   health           memory, temperature and so on
 //   networks         how many Wi-Fi networks were found, without naming them
-//   rest             Wi-Fi and hotspot off, until the next restart
+//   rest             Wi-Fi and hotspot off, and still off after a restart. "wake" undoes it, from the next restart.
 //   update           stores a copy of this version as if it were a new one, and restarts
 //   crash            does, to see that the version before comes back
 //   ask POST /api/login {"password":"…"}     uses the website without a network. It stays logged in.
+#include <unistd.h>
+
 #include <cstdio>
 #include <memory>
 #include <utility>
@@ -26,6 +28,7 @@
 
 using namespace softkey;
 
+static const char *const RESTING = "/storage/resting";      // a file, whose being there is what counts
 static App *app;
 static Web *web;
 
@@ -86,6 +89,7 @@ static void run(void *) {
     ESP_ERROR_CHECK(uart_driver_install(UART_NUM_0, 1024, 0, 0, nullptr, 0));
 #endif
     app->pad_changed(true, "Pretend dial pad");
+    if (read_file(RESTING)) app->post([] { app->network().rest(); });
     for (;;) {
         if (app->frame(*frame, frame->number, 0)) screen->want(frame->bitmap, frame->lit, frame->contrast);
         while (plugged) {
@@ -118,7 +122,9 @@ static void run(void *) {
                 app->call([] { printf("networks %d%s\n", int(app->network().places().size()), app->network().is_scanning() ? " and still looking" : ""); });
             } else if (line == "rest") {
                 app->call([] { app->network().rest(); });
-                printf("resting\n");
+                printf("resting%s\n", write_file(RESTING, "") ? "" : ", but only until it restarts");
+            } else if (line == "wake") {
+                unlink(RESTING);
             } else if (line == "update") {
                 auto *running = esp_ota_get_running_partition();
                 size_t at = 0;
