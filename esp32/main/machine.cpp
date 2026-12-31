@@ -37,6 +37,10 @@ void Board::log(const std::string &text) { ESP_LOGI(TAG, "%s", text.c_str()); }
 void Board::begin() {
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
+#if !CONFIG_SOFTKEY_QEMU_NETWORK        // which has no sensor
+    temperature_sensor_config_t range = TEMPERATURE_SENSOR_CONFIG_DEFAULT(-10, 80);
+    if (temperature_sensor_install(&range, &warmth_) != ESP_OK || temperature_sensor_enable(warmth_) != ESP_OK) warmth_ = nullptr;
+#endif
 }
 
 void Board::connect(App &app) {
@@ -347,6 +351,30 @@ void Board::start_time() {
         time_started_ = error == ESP_OK;
     }
     if (error != ESP_OK) log(std::string("Can't ask for the time: ") + esp_err_to_name(error));
+}
+
+std::optional<double> Board::temperature() {
+    float degrees;
+    if (!warmth_ || temperature_sensor_get_celsius(warmth_, &degrees) != ESP_OK) return std::nullopt;
+    return degrees;
+}
+
+std::optional<int> Board::signal() {
+#if CONFIG_SOFTKEY_WIFI
+    int strength;
+    if (joined_ && esp_wifi_sta_get_rssi(&strength) == ESP_OK) return strength;
+#endif
+    return std::nullopt;
+}
+
+std::pair<History::State, std::string> Board::why_started() {
+    switch (esp_reset_reason()) {
+    case ESP_RST_POWERON: return {History::Plain, "The power came on"};
+    case ESP_RST_SW: return {History::Plain, "Softkey restarted"};
+    case ESP_RST_BROWNOUT: return {History::Look, "The power dipped, so Softkey restarted"};
+    case ESP_RST_PANIC: case ESP_RST_INT_WDT: case ESP_RST_TASK_WDT: case ESP_RST_WDT: return {History::Failed, "Softkey crashed, and started again"};
+    default: return {History::Plain, "Softkey started"};
+    }
 }
 
 Json Board::connection() {

@@ -4,6 +4,8 @@
 //
 // It takes lines on standard input: "key 5" presses a key on the pretend dial pad and "hold 5" keeps it down, "unplug" and "plug" move its cable,
 // "wired" and "unwired" move the network's, and "tried" says the last Wi-Fi password it was given, and "screen" prints what the pretend dial pad is showing, in hex.
+// "warm 52.5" is how hot the pretend chip is, or "warm" for one that can't tell, "signal -85" is how well it hears the Wi-Fi, "drop" loses the Wi-Fi,
+// and "yesterday" makes up a day of readings, for looking at the graph.
 // Web pages come over plain http only. It isn't meant for real use.
 #include <arpa/inet.h>
 #include <malloc.h>
@@ -18,6 +20,7 @@
 #include <zlib.h>
 
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <iostream>
@@ -33,7 +36,8 @@ using namespace softkey;
 
 namespace softkey::platform {
 
-int64_t now_ms() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+// As if it had been on for 26 hours
+int64_t now_ms() { static const auto start = std::chrono::steady_clock::now(); return 93784000 + std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count(); }
 int64_t clock() { return ::time(nullptr); }
 void seed_random() {}
 std::string random(size_t bytes) { std::string out(bytes, 0); RAND_bytes(reinterpret_cast<unsigned char *>(out.data()), int(bytes)); return out; }
@@ -111,6 +115,8 @@ HttpReply fetch(const HttpRequest &request, size_t longest) {
 struct Pretend : Machine {
     App *app = nullptr;
     bool offline;
+    std::optional<double> degrees;
+    std::optional<int> strength = -55;
     std::string tried;          // the last password, which is only ever a pretend one
     explicit Pretend(bool offline) : offline(offline) {}
     bool has_wired() override { return !offline; }
@@ -130,8 +136,10 @@ struct Pretend : Machine {
     void scan() override { later(500, [this] { app->network().scanned(pretend::places()); }); }
     void install(std::string firmware, std::function<void(std::string)> done) override { log("installed " + hex(platform::sha256(firmware))); done(""); }
     void restart() override { log("restart"); }
-    Json about() override { return Json::object({{"board", "This computer"}, {"freeMemory", 7.1e6}, {"totalMemory", 8.3e6}, {"seconds", 93784}, {"dns", Json::list({"192.0.2.1"})}, {"timeAgo", 150}}); }
+    Json about() override { return Json::object({{"board", "This computer"}, {"freeMemory", 7.1e6}, {"totalMemory", 8.3e6}, {"storage", 8.2e6}, {"storageUsed", 9e4}, {"seconds", double(platform::now_ms() / 1000)}, {"dns", Json::list({"192.0.2.1"})}, {"timeAgo", 150}}); }
     Json connection() override { return Json::object({{"dns", Json::list({"192.0.2.1"})}, {"timeAgo", 150}}); }
+    std::optional<double> temperature() override { return degrees; }
+    std::optional<int> signal() override { return strength; }
     void log(const std::string &text) override { static std::mutex lock; std::lock_guard hold(lock); std::cout << text << std::endl; }
 };
 
@@ -171,7 +179,8 @@ int main(int count, char **values) {
     signal(SIGPIPE, SIG_IGN);
     if (auto key = getenv("SOFTKEY_TEST_KEY")) { update_key = key; update_place = getenv("SOFTKEY_TEST_PLACE"); }
     Pretend machine(count > 3);
-    App app(values[2], built_ins(), machine, "0.1.0");
+    auto version = getenv("SOFTKEY_TEST_VERSION");
+    App app(values[2], built_ins(), machine, version ? version : "0.1.0");
     machine.app = &app;
     Web web(app, web_files());
     if (!machine.offline) app.post([&] { app.network().wired("192.0.2.10", platform::now_ms()); });
@@ -214,6 +223,24 @@ int main(int count, char **values) {
                 pad = {};
                 screen.forget();
                 app.pad_changed(plugged, plugged ? "Pretend dial pad" : "Unplugged");
+            } else if (starts_with(line, "warm")) {
+                app.call([&] { if (line.size() > 5) machine.degrees = atof(line.c_str() + 5); else machine.degrees.reset(); });
+            } else if (starts_with(line, "signal ")) {
+                app.call([&] { machine.strength = atoi(line.c_str() + 7); });
+            } else if (line == "drop") {
+                app.call([&] { app.network().lost("It went away", platform::now_ms()); });
+            } else if (line == "yesterday") {
+                app.call([&] {
+                    int64_t now = platform::now_ms();
+                    app.history().~History();
+                    new (&app.history()) History;
+                    for (int64_t t = std::max<int64_t>(now - 86400000, 0); t < now; t += 1000) {
+                        double x = 1 - double(now - t) / 86400000;
+                        if (x > 0.3 && x < 0.33) continue;          // and a gap
+                        app.history().reading(t, 50 + 3 * sin(x * 9) + 2 * sin(x * 31) + sin(x * 140) / 2 + 5 * exp(-pow((x - 0.7) / 0.03, 2)),
+                                              x > 0.6 && x < 0.606 ? History::Lost : x > 0.84 && x < 0.87 ? History::Weak : History::Good);
+                    }
+                });
             } else if (line == "tried") {
                 app.call([&] { machine.log("tried " + machine.tried); });
             } else if (line == "wired" || line == "unwired") {

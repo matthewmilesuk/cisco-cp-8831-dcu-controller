@@ -5,7 +5,8 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
-WEB = [('/', 'text/html; charset=utf-8', 'index.html'), ('/style.css', 'text/css', 'style.css'), ('/app.js', 'text/javascript', 'app.js')]
+WEB = [('/', 'text/html; charset=utf-8', 'index.html'), ('/design.css', 'text/css', 'design.css'), ('/softkey.css', 'text/css', 'softkey.css'), ('/inter.woff2', 'font/woff2', 'inter.woff2'),
+       ('/app.js', 'text/javascript', 'app.js'), ('/inter-licence.txt', 'text/plain; charset=utf-8', 'OFL-Inter.txt')]
 # folder, and whether it is on to begin with
 PLUGINS = [(HERE / 'plugins/clock', True), (HERE / 'plugins/servers', False), (HERE.parent / 'plugins/optional/home-assistant', False)]
 

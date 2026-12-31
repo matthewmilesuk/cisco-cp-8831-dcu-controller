@@ -4,6 +4,7 @@
 #include <string>
 
 #include "app.h"
+#include "driver/temperature_sensor.h"
 #include "esp_event.h"
 #include "esp_netif.h"
 #include "esp_wifi_types.h"
@@ -30,6 +31,9 @@ public:
     softkey::Json about() override;
     softkey::Json connection() override;
     void log(const std::string &text) override;
+    std::optional<double> temperature() override;
+    std::optional<int> signal() override;
+    std::pair<softkey::History::State, std::string> why_started() override;
 
     std::atomic<int> usb_id{0x1cbe0009};
 
@@ -44,4 +48,5 @@ private:
     esp_netif_t *wired_ = nullptr, *wifi_ = nullptr, *hotspot_netif_ = nullptr;
     bool joined_ = false, hotspot_ = false, wifi_started_ = false, time_started_ = false;
     std::string time_server_, name_;
+    temperature_sensor_handle_t warmth_ = nullptr;
 };
