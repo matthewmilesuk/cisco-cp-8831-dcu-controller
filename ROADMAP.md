@@ -24,7 +24,7 @@ V01, V02 and V03 units are on their way. For each one:
 - [ ] What happens when the cable is really pulled, and when the Mac really sleeps?
 - [ ] How much power does it use?
 - [ ] Measure the [plug inside](docs/board.md), and the space around it
-- [ ] Write up what differs between versions
+- [ ] A [teardown](docs/teardowns.md) of each version, and a write-up of what differs
 
 ## Next: more for servers
 - [x] Try it on a real Debian server, with a pretend dial pad

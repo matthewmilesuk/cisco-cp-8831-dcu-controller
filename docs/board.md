@@ -2,7 +2,7 @@
 
 ![Drawing of both sides of the board](images/board.svg)
 
-This comes from looking closely at photos and at [this teardown video](https://www.youtube.com/watch?v=kZ04cMz3mjo), which shows both sides of the board. Nothing here has been measured yet. The board in the video is marked "Display Control Unit (2) 1000705-00 Rev D". Others may differ.
+This comes from looking closely at photos and at [this teardown video](https://www.youtube.com/watch?v=kZ04cMz3mjo), which shows both sides of the board. Nothing here has been measured yet. The board in the video is marked "Display Control Unit (2) 1000705-00 Rev D". Others may differ, so we plan a [teardown of each version](teardowns.md).
 
 ## The USB cable unplugs
 You don't have to cut anything. Inside, the cable ends in a white five-way plug, which goes into the socket beside the screen's ribbon. A small lead made for that socket could connect something else, such as an ESP32 inside the case, and the original cable can go back at any time.
