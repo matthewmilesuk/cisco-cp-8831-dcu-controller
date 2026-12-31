@@ -146,9 +146,21 @@ std::string Web::api_key(const WebRequest &request) {
 // Every request comes through here
 
 WebReply Web::handle(const WebRequest &request) {
+    auto reply = answer(request);
+    auto add = [&](const char *name, const char *value) { reply.headers.emplace_back(name, value); };
+    if (starts_with(reply.type, "text/html"))
+        add("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; form-action 'none'; base-uri 'none'; frame-ancestors 'none'");
+    if (starts_with(request.path, "/api/")) add("Cache-Control", "no-store");
+    add("X-Content-Type-Options", "nosniff");
+    add("X-Frame-Options", "DENY");
+    add("Referrer-Policy", "no-referrer");
+    return reply;
+}
+
+WebReply Web::answer(const WebRequest &request) {
     auto &path = request.path;
     if (!starts_with(path, "/api/")) {
-        if (request.over_hotspot && host_in(request.header("host")) != Network::HOTSPOT_ADDRESS) {
+        if (request.over_hotspot && !is_ip(host_in(request.header("host")))) {
             // A phone joining a hotspot looks for some website it knows. Sending it here makes it offer this page.
             WebReply reply{302, "text/plain", "", {{"Location", std::string("http://") + Network::HOTSPOT_ADDRESS + "/"}}};
             return reply;
@@ -204,7 +216,11 @@ WebReply Web::handle(const WebRequest &request) {
             app_.call([&] {
                 auto plugin = app_.plugin(parameter(request.query, "id"));
                 auto page = plugin ? plugin->pages.find(parameter(request.query, "page")) : decltype(plugin->pages.end())();
-                if (!plugin || page == plugin->pages.end()) return;
+                if (!plugin) return;
+                if (page == plugin->pages.end()) {      // nothing yet, but there will be next time
+                    if (plugin->script && plugin->manifest.page(parameter(request.query, "page"))) plugin->script->refresh(parameter(request.query, "page"), app_.config()["hours"].text("24"));
+                    return;
+                }
                 std::vector<std::string> keys = {"Back"};
                 for (auto &key : page->second["keys"].items()) if (keys.size() < 4) keys.push_back(line_of(key));
                 draw(*bitmap, page->second, keys);

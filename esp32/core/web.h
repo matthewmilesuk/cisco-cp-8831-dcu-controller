@@ -41,6 +41,7 @@ public:
     bool may_update(const WebRequest &request, WebReply &reply);
 
 private:
+    WebReply answer(const WebRequest &request);
     struct Session { std::string hash; int64_t used; };
     struct Tries { std::string from; int failures; int64_t until; };
     struct Pending { std::string token, source, problem; std::unique_ptr<Package> package; bool looking = false; int64_t until = 0; };

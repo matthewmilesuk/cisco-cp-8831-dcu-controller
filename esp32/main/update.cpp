@@ -21,8 +21,21 @@ static esp_err_t say(httpd_req_t *request, const char *status, const std::string
     return httpd_resp_send(request, text.data(), text.size());
 }
 
+/// Hanging up on a browser that is still sending means it never sees the answer. So let it finish, within reason.
+esp_err_t throw_away(httpd_req_t *request, size_t left, size_t most) {
+    std::string part(4096, 0);
+    for (int64_t ends = platform::now_ms() + 20000; left && most && platform::now_ms() < ends;) {
+        int n = httpd_req_recv(request, part.data(), std::min({part.size(), left, most}));
+        if (n <= 0) break;
+        left -= n;
+        most -= n;
+    }
+    return left ? ESP_FAIL : ESP_OK;        // ESP_FAIL hangs up
+}
+
 esp_err_t receive_update(httpd_req_t *request, App &app) {
-    auto refuse = [&](const char *why) { say(request, "400 Bad Request", why); return ESP_FAIL; };      // ESP_FAIL hangs up, as the rest is still coming
+    size_t have = 0, done = 0;
+    auto refuse = [&](const char *why) { say(request, "400 Bad Request", why); return throw_away(request, request->content_len - done - have, 8 * 1024 * 1024); };
     if (being_watched) return refuse("The last update is still being checked. Try again in a minute.");
     auto *place = esp_ota_get_next_update_partition(nullptr);
     if (!place || request->content_len > place->size) return refuse("That file is too big.");
@@ -30,7 +43,6 @@ esp_err_t receive_update(httpd_req_t *request, App &app) {
     if (request->content_len < ENOUGH) return refuse("That isn't Softkey's firmware.");
 
     std::string part(8192, 0);
-    size_t have = 0, done = 0;
     esp_ota_handle_t update = 0;
     const char *problem = nullptr;
     int64_t started = platform::now_ms();

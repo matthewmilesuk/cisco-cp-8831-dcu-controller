@@ -31,12 +31,6 @@ static esp_err_t send(httpd_req_t *request, const WebReply &reply) {
     httpd_resp_set_status(request, status);
     httpd_resp_set_type(request, reply.type.c_str());
     for (auto &[name, value] : reply.headers) httpd_resp_set_hdr(request, name.c_str(), value.c_str());
-    if (starts_with(reply.type, "text/html"))
-        httpd_resp_set_hdr(request, "Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; form-action 'none'; base-uri 'none'; frame-ancestors 'none'");
-    if (starts_with(reply.type, "application/")) httpd_resp_set_hdr(request, "Cache-Control", "no-store");
-    httpd_resp_set_hdr(request, "X-Content-Type-Options", "nosniff");
-    httpd_resp_set_hdr(request, "X-Frame-Options", "DENY");
-    httpd_resp_set_hdr(request, "Referrer-Policy", "no-referrer");
     return httpd_resp_send(request, reply.body.data(), reply.body.size());
 }
 
@@ -59,11 +53,11 @@ static esp_err_t serve(httpd_req_t *given) {
     if (request.path == "/api/update" && given->method == HTTP_POST) {
         if (web->may_update(request, reply)) return receive_update(given, *app);
         send(given, reply);
-        return ESP_FAIL;        // hang up, rather than take in all of the file
+        return throw_away(given, given->content_len, 256 * 1024);
     }
     if (given->content_len > Web::LONGEST_BODY) {
         send(given, WebReply::problem("That is too big.", 413));
-        return ESP_FAIL;
+        return throw_away(given, given->content_len, 4 * 1024 * 1024);
     }
     request.body.resize(given->content_len);
     for (size_t have = 0; have < request.body.size();) {

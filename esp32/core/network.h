@@ -44,6 +44,7 @@ public:
     void try_wifi(const Wifi &wifi, int64_t now);               // only kept if it works
     void forget(int64_t now);
     void set_up(int64_t now);                                   // open the hotspot now
+    void rest();                                                // radio off and stay off, for leaving a test board alone
 
     Kind kind() const { return !wired_.empty() ? Wired : !wireless_.empty() ? Wireless : Offline; }
     std::string address() const { return !wired_.empty() ? wired_ : wireless_; }
@@ -67,7 +68,7 @@ private:
     std::function<void(const Wifi &)> save_;
     Wifi saved_, trial_;
     std::vector<WifiPlace> places_;
-    bool hotspot_ = false, scanning_ = false, joining_ = false, asked_ = false;
+    bool hotspot_ = false, scanning_ = false, joining_ = false, asked_ = false, resting_ = false;
     int guests_ = 0;
     int64_t offline_since_ = 0, joining_since_ = 0, close_at_ = 0, scan_since_ = 0;
 };

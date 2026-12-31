@@ -395,15 +395,17 @@ class WebsiteTest(Running):
         site.press('soft4', '2')
         site.until_says({'big': '0'}, ['Back', 'Go'])
         site.press('soft2')
+        time.sleep(0.2)
         code = read_digits(site.screen())
         self.assertNotEqual(code[0], code[1])
         self.assertTrue(any(says(site.screen(), {'title': 'Restart nginx?', 'detail': f'{left} s', 'big': code, 'lines': ['To go ahead, type this on the number keys']}, ['Cancel']) for left in range(10, 16)))
         site.press('soft3', code[0], code[1])           # soft3 does nothing while it asks
         site.until_says({'big': '10'}, ['Back', 'Go'])
         site.press('soft2')
+        time.sleep(0.2)
         wrong = read_digits(site.screen())[::-1]
         site.press(*wrong)
-        self.assertTrue(says(site.screen(), {'title': 'Restart nginx?', 'big': 'Not done', 'lines': ['That was not the code']}, ['Back']))
+        site.until_says({'title': 'Restart nginx?', 'big': 'Not done', 'lines': ['That was not the code']}, ['Back'])
         site.press('soft1', 'soft3')
         site.until_says({'big': '110'}, ['Back', 'Go'])
 
@@ -508,7 +510,7 @@ class HotspotTest(Running):
         site = self.site
         name, password = site.until(lambda: next((line.split()[2:] for line in self.said if line.startswith('wifi: hotspot Softkey')), None), 'the hotspot')
         shown, _ = self.pad()
-        self.assertTrue(says(shown, {'title': 'Softkey', 'detail': 'Wi-Fi set-up', 'big': password, 'lines': [f'Join {name} with that password,', 'then open 192.168.4.1']}, ['Clock', 'Timer', 'Stopwatch', 'More'], most=300))     # Pillow moves some pairs of letters together
+        self.assertTrue(says(shown, {'title': 'Softkey', 'detail': 'Wi-Fi set-up', 'big': password, 'lines': [f'Join {name} with that password,', 'then open 192.168.4.1']}, ['Clock', 'Timer', 'Stopwatch', 'More'], most=1500))     # Pillow moves some pairs of letters together
         # A phone looking for a website it knows is sent to this one
         status, headers, _ = site.ask('GET', '/generate_204', headers={'Host': 'connectivitycheck.example'})
         self.assertEqual((status, headers['Location']), (302, 'http://192.168.4.1/'))

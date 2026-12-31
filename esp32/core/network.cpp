@@ -20,7 +20,7 @@ void Network::start(const Wifi &saved, int64_t now) {
 }
 
 void Network::tick(int64_t now) {
-    if (!radio_.has_wifi()) return;
+    if (!radio_.has_wifi() || resting_) return;
     if (scanning_ && now - scan_since_ > 20 * SECOND) scanning_ = false;
     if (is_trying() && now - joining_since_ > JOIN_FOR) return end_trial("It didn't answer in time. Is it in range?", now);
     if (is_trying()) return;
@@ -124,7 +124,14 @@ void Network::set_up(int64_t now) {
     close_at_ = now + SET_UP_FOR;
 }
 
+void Network::rest() {
+    resting_ = true;
+    close();
+    radio_.leave();
+}
+
 void Network::open(int64_t now) {
+    resting_ = false;
     if (!hotspot_) {
         // No letters or numbers that look alike
         static const char letters[] = "abcdefghjkmnpqrstuvwxyz23456789";

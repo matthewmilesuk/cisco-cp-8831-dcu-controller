@@ -156,7 +156,7 @@ private:
 
 }  // namespace
 
-void start_pad(App &app, Board &board) {
+void start_pad(App &app, Board &board, Web &) {
     usb_host_config_t config{};
     config.intr_flags = ESP_INTR_FLAG_LEVEL1;
     ESP_ERROR_CHECK(usb_host_install(&config));

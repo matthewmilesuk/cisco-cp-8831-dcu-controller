@@ -48,7 +48,7 @@ extern "C" void app_main() {
     if (count_crashes() >= 3) app.start_carefully();
     static Web web(app, web_files());
     board.connect(app);
-    start_pad(app, board);
+    start_pad(app, board, web);
     start_server(app, web);
     watch_new_version(app);
 
