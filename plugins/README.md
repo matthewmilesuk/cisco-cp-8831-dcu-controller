@@ -35,6 +35,7 @@ The same plugins run on [Mac](../mac/README.md) and [Linux](../linux/README.md).
 | `{"type":"start","settings":{"address":"…"}}` | Once, first |
 | `{"type":"refresh","page":"main","hours":"24"}` | It wants that page now. `hours` is `24` or `12`, how the person likes the time. |
 | `{"type":"key","page":"main","key":"soft2"}` | A key was pressed on your page |
+| `{"type":"key","page":"main","key":"soft2","confirmed":true}` | The same, after the person typed the code to confirm it. See [Asking first](#asking-first). |
 | `{"type":"stop"}` | Time to finish. Input then closes, and you have a second. |
 
 Keys are `soft2` `soft3` `soft4`, `0` to `9`, `*` and `#`, `up`, `down`, `call`, `mute`, `volumeUp` and `volumeDown`. You never get `soft1` or `ok`, because they are always Back and Home. Volume and mute only reach you if the person has turned off the app's own use of them.
@@ -60,11 +61,39 @@ Everything is optional. Say what you have, and the app lays it out.
 | `bars` | Up to 3: `{"label":"Disk","value":0.8,"text":"80 GB"}`. `value` is 0 to 1. |
 | `tiles` | Up to 9, laid out like the number keys: `{"text":"Plex","state":"ok"}` |
 | `keys` | Labels for soft keys 2 to 4 |
+| `confirm` | Keys to ask about before you get them: `{"soft2":"Restart nginx?"}`. See [Asking first](#asking-first). |
 | `image` | Draw it all yourself: 396 x 162 pixels, 50 bytes a row, first pixel in the highest bit, 1 is dark. That's 8100 bytes, as base64. |
 
 A tile's `state` is `plain`, `on`, `ok` or `bad`. `on` and `bad` are solid black, so they stand out across a room. Use `bad` only for things someone should do something about.
 
-If a key does something you can't undo, ask first.
+## Asking first
+Nothing proves who is pressing the keys, or that they meant to. If a key does something disruptive, or that can't be undone, list it in `confirm` with the question to ask:
+
+```json
+{"type":"page","page":"main","content":{
+  "title":"nginx", "big":"Running", "keys":["Restart"],
+  "confirm":{"soft2":"Restart nginx?"}}}
+```
+
+The app does the asking, so it looks and works the same everywhere and a plugin can't get it wrong. When the key is pressed, you hear nothing. The app shows your question with a random two-digit code. Only when that code has been typed on the number keys do you get the key, with `"confirmed":true`.
+
+**Before doing anything disruptive, check for `"confirmed":true`.** An older app doesn't know about `confirm` and sends the key straight away, without it. When it's missing, do nothing and show a line saying that Softkey needs updating.
+
+- Any key you can be sent can be in `confirm`. Keys that aren't in it work as usual.
+- Name the thing in the question, and keep it to about 30 characters.
+- You aren't told if the person says no.
+- You still get `refresh`, and can still send pages. If the question for that key changes or goes, the app drops it, so nobody agrees to one thing and gets another.
+
+**The Linux version does this now. The Mac app doesn't yet**, so there the key arrives without `confirmed`.
+
+### For anyone writing an app that runs plugins
+1. When a key is about to be sent to a plugin, look in `confirm` in the last content it sent for that page. If the key isn't there, send it as usual, without `confirmed`. `soft1` and `ok` are never sent, so are never asked about.
+2. If it is there, send nothing. Show the question, a code and the time left. If the text is empty or isn't text, ask "Are you sure?". If `confirm` itself isn't an object, ask that about every key.
+3. The code is two different digits, chosen at random each time. There are 15 seconds from the key press to type it, and typing doesn't add more.
+4. While the question is up, no key goes to the plugin. Number keys go towards the code, `soft1` cancels, `ok` cancels and goes home, and the rest do nothing.
+5. If both digits are right, send the first key with `"confirmed":true` and go back to the page.
+6. If they're wrong, time runs out, or the question for that key is no longer the same, send nothing. Say so for about 3 seconds, and keep other keys from the plugin during that time so a late digit isn't taken as a new key press. Wait for both digits before saying they're wrong, for the same reason.
+7. Drop the question if the person leaves the page, or the plugin goes home, stops or restarts.
 
 ## Trust
 A plugin is an ordinary program with the same access as any other app you run. The app shows what a plugin says it uses, but can't check it. New ones start switched off. Read them before you turn them on.

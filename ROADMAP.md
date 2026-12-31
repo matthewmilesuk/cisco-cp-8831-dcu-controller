@@ -25,7 +25,8 @@ V01, V02 and V03 units are on their way. For each one:
 
 ## Next: more for servers
 - [ ] Try it for real on a server and a Raspberry Pi
-- [ ] Confirm steps for anything disruptive, such as restarting a service
+- [x] Confirm steps: a plugin can have Softkey ask for a code before a key does anything disruptive
+- [ ] A plugin that uses them, such as for restarting a service
 - [ ] A proper package for Debian and Raspberry Pi OS
 - [x] More health checks: ZFS pools, software RAID and temperatures
 - [ ] Settings from another computer, without editing a file
@@ -34,6 +35,7 @@ V01, V02 and V03 units are on their way. For each one:
 - [ ] Downloads on the releases page
 - [ ] Adding a plugin from a link, as well as a folder
 - [ ] Better mute for calls
+- [ ] Confirm steps, as on Linux
 - [ ] Home Assistant plugin: rooms, scenes and sensors
 - [ ] Calendar plugin: what's next, and how long until it starts
 

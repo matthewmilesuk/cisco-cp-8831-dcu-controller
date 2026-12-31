@@ -161,6 +161,107 @@ class LinuxTest(unittest.TestCase):
             started = time.monotonic()
         self.assertLess(time.monotonic() - started, 5)
 
+    @contextmanager
+    def asking(self, confirm='{"soft2":"Restart nginx?","5":"Stop it?"}'):
+        """A plugin with keys to confirm, on screen. Gives the app, the dial pad and what the plugin has heard."""
+        heard = Path(self.folder) / 'heard'
+        write_plugin(self.folder, 'risky', f'''
+            echo '{{"type":"page","page":"p","content":{{"big":"Running","keys":["Restart","Look"],"confirm":{confirm}}}}}'
+            while read -r line; do
+                echo "$line" >> '{heard}'
+                case $line in *'"up"'*) echo '{{"type":"page","page":"p","content":{{"confirm":{{"soft2":"Restart Plex?"}}}}}}' ;; esac
+            done''')
+
+        def keys():
+            messages = [json.loads(line) for line in heard.read_text().splitlines()]
+            return [(m['key'], m.get('confirmed')) for m in messages if m['type'] == 'key']
+        with self.running('[keys]\nsoft1 = "risky/p"\n[plugins.risky]\non = true') as (app, sim):
+            sim.press('top1')
+            wait('the page', lambda: app.route != 'home' and app.route[0].pages.get('p') and heard.exists())
+            yield app, sim, keys
+
+    def test_confirm_with_the_code(self):
+        with self.asking() as (app, sim, keys):
+            sim.press('top3')
+            wait('an ordinary key', lambda: keys() == [('soft3', None)])
+            sim.press('top2')
+            wait('the question', lambda: app.question and self.shows(sim, app))
+            code = app.question.code
+            self.assertRegex(code, r'^\d\d$')
+            self.assertNotEqual(code[0], code[1])
+            for key in ('up', 'volume_up', 'top3', 'star'):     # none of these do anything
+                sim.press(key)
+            sim.press(code[0])
+            wait('the first digit', lambda: app.question.typed == code[0])
+            self.assertEqual(len(keys()), 1)
+            sim.press(code[1])
+            wait('the key', lambda: keys() == [('soft3', None), ('soft2', True)])
+            self.assertIsNone(app.question)
+            sim.press('5')      # numbers can need it too
+            wait('the next question', lambda: app.question and app.question.text == 'Stop it?')
+
+    def test_confirm_wrong_code(self):
+        with self.asking() as (app, sim, keys):
+            sim.press('top2')
+            wait('the question', lambda: app.question)
+            wrong = '12' if app.question.code != '12' else '34'
+            for key in (*wrong, *'5678'):       # the extra ones are swallowed too
+                sim.press(key)
+            wait('it to say so', lambda: app.question.why_not == 'That was not the code' and self.shows(sim, app))
+            sim.press('top1')
+            wait('the page again', lambda: app.question is None)
+            self.assertNotEqual(app.route, 'home')
+            sim.press('top3')
+            wait('an ordinary key', lambda: keys())
+            self.assertEqual(keys(), [('soft3', None)])
+
+    def test_confirm_runs_out_of_time(self):
+        with self.asking() as (app, sim, keys):
+            sim.press('top2')
+            wait('the question', lambda: app.question)
+            self.assertAlmostEqual(app.question.ends - time.monotonic(), 15, delta=1)
+            code = app.question.code
+            sim.press(code[0])
+            wait('the first digit', lambda: app.question.typed)
+            app.question.ends -= 15
+            sim.press(code[1])      # right, but too late
+            wait('it to give up', lambda: app.question.why_not == 'Time ran out')
+            wait('the page again', lambda: app.question is None)
+            self.assertEqual(keys(), [])
+
+    def test_confirm_cancelled(self):
+        with self.asking() as (app, sim, keys):
+            for key, route in (('top1', 'risky'), ('enter', 'home')):
+                sim.press('top2')
+                wait('the question', lambda: app.question)
+                sim.press(key)
+                wait('it to go', lambda: app.question is None)
+                self.assertEqual(app.route if route == 'home' else app.route[0].id, route)
+            self.assertEqual(keys(), [])
+
+    def test_confirm_dropped_if_the_page_changes(self):
+        with self.asking() as (app, sim, keys):
+            sim.press('top2')
+            wait('the question', lambda: app.question)
+            code = app.question.code
+            app.question.plugin.send({'type': 'key', 'page': 'p', 'key': 'up'})     # makes it change its mind
+            wait('it to be dropped', lambda: app.question and app.question.why_not == 'The page changed')
+            for key in code:
+                sim.press(key)
+            wait('the page again', lambda: app.question is None)
+            self.assertEqual(keys(), [('up', None)])
+
+    def test_confirm_when_it_makes_no_sense(self):
+        plugin = type('Fake', (), {'pages': {}})()
+        def asks(content, key='soft2'):
+            plugin.pages = {'p': content}
+            return softkey.Question.needed(plugin, 'p', key)
+        for content in ({}, {'confirm': None}, {'confirm': {}}, {'confirm': {'soft3': 'Sure?'}}):
+            self.assertIsNone(asks(content), content)
+        for confirm in ({'soft2': ''}, {'soft2': None}, {'soft2': 5}, ['soft3'], 'soft3', False, 0):
+            self.assertEqual(asks({'confirm': confirm}), 'Are you sure?', confirm)
+        self.assertIsNone(softkey.Question.needed(plugin, 'not sent yet', 'soft2'))
+
     def test_others_stay_off_until_turned_on(self):
         write_plugin(self.folder, 'extra', 'cat')
         app = softkey.Softkey(self.config())

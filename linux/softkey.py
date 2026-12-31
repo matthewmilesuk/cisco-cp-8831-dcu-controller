@@ -10,8 +10,10 @@ does not need root, only permission to use the dial pad. See linux/README.md.
 import argparse
 import json
 import logging
+import math
 import os
 import queue
+import random
 import signal
 import stat
 import sys
@@ -41,6 +43,8 @@ USUAL_KEYS = {'soft1': 'this-computer/load', 'soft2': 'clock/clock', 'soft3': 'c
 HEALTH_EVERY = 30           # seconds
 RESTART_AFTER = 60          # seconds before a stopped plugin is tried again
 FIND_EVERY = 2              # seconds between looks for a dial pad
+CONFIRM_WITHIN = 15         # seconds to type the code
+NOT_DONE_FOR = 3            # seconds to say that nothing was done
 
 
 class BadConfig(Exception):
@@ -125,6 +129,51 @@ class Config:
                 yield f'[keys] {slot}: there is no page called {page}'
 
 
+class Question:
+    """"Are you sure?" for one key press. The key is only sent once the code has been typed."""
+
+    def __init__(self, plugin, page, key, text):
+        self.plugin, self.page, self.key, self.text = plugin, page, key, text
+        # Two different digits, so one key bouncing or leaned on can't be the answer
+        self.code = ''.join(random.SystemRandom().sample('0123456789', 2))
+        self.typed = ''
+        self.why_not = None         # once it is over without a yes
+        self.ends = time.monotonic() + CONFIRM_WITHIN
+
+    @staticmethod
+    def needed(plugin, page, key):
+        """What to ask before sending this key, or None if it can just be sent"""
+        confirm = (plugin.pages.get(page) or {}).get('confirm')
+        if confirm is None or (isinstance(confirm, dict) and key not in confirm):
+            return None
+        text = confirm[key] if isinstance(confirm, dict) else None      # if it makes no sense, ask about every key
+        return (pages.text_of(text) if isinstance(text, str) else '') or 'Are you sure?'
+
+    def check(self):
+        """Give up if time is up, or if the page now means something else"""
+        if self.why_not is None:
+            if time.monotonic() >= self.ends:
+                self.give_up('Time ran out')
+            elif self.needed(self.plugin, self.page, self.key) != self.text:
+                self.give_up('The page changed')
+
+    def give_up(self, why):
+        self.why_not = why
+        self.ends = time.monotonic() + NOT_DONE_FOR
+
+    @property
+    def is_finished(self):
+        return self.why_not is not None and time.monotonic() >= self.ends
+
+    def picture(self):
+        if self.why_not:
+            return pages.draw({'title': self.text, 'big': 'Not done', 'lines': [self.why_not]}, ['Back'])
+        left = max(math.ceil(self.ends - time.monotonic()), 0)
+        content = {'title': self.text, 'detail': f'{left} s', 'big': self.code,
+                   'lines': [f'You typed {self.typed}' if self.typed else 'To go ahead, type this on the number keys']}
+        return pages.draw(content, ['Cancel'])
+
+
 class Softkey:
     def __init__(self, config):
         self.config = config
@@ -144,6 +193,7 @@ class Softkey:
         self.remarks = problems + list(config.remarks(self.plugins))
         self.dcu = None
         self.route = 'home'         # or 'more', or (plugin, page id)
+        self.question = None        # a key waiting to be confirmed
         self.health = health.check()
         self.is_dim = False
         self.last_use = time.monotonic()
@@ -272,6 +322,7 @@ class Softkey:
 
     def tick(self):
         now = time.monotonic()
+        self.check_question()
         for plugin, when in list(self._retry.items()):
             if now >= when:
                 del self._retry[plugin]
@@ -306,10 +357,16 @@ class Softkey:
             return          # the first press only lights it, so nothing is pressed blind
         if key == 'ok':
             return self.go('home')
+        self.check_question()
+        if self.question:
+            return self.answer(key)
         if isinstance(self.route, tuple):
             plugin, page = self.route
+            text = Question.needed(plugin, page, key)
             if key == 'soft1':
                 self.go('home')
+            elif text:
+                self.question = Question(plugin, page, key, text)
             else:
                 plugin.send({'type': 'key', 'page': page, 'key': key})
         elif self.route == 'home' and key == 'soft4':
@@ -319,8 +376,29 @@ class Softkey:
         elif key in SLOTS and key.isdigit() == (self.route == 'more') and self.page_on(key):
             self.go(self.page_on(key))
 
+    def check_question(self):
+        if self.question:
+            self.question.check()
+            if self.question.is_finished:
+                self.question = None
+
+    def answer(self, key):
+        """A key while a question is up. None of these go to the plugin."""
+        asked = self.question
+        if key == 'soft1':
+            self.question = None
+        elif asked.why_not is None and key.isdigit():
+            asked.typed += key
+            if asked.typed == asked.code:
+                self.question = None
+                log.info('%s: %s Confirmed', asked.plugin.name, asked.text)
+                asked.plugin.send({'type': 'key', 'page': asked.page, 'key': asked.key, 'confirmed': True})
+            elif len(asked.typed) == len(asked.code):
+                asked.give_up('That was not the code')
+
     def go(self, route):
         self.route = route
+        self.question = None
         if isinstance(route, tuple):
             self.refresh()
 
@@ -348,6 +426,8 @@ class Softkey:
                 log.warning('The dial pad is slow to answer: %s', e)
 
     def picture(self):
+        if self.question:
+            return self.question.picture()
         if self.route == 'home':
             return self.home()
         if self.route == 'more':

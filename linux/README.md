@@ -26,7 +26,7 @@ Where the machine has them, it also watches:
 
 - **ZFS pools** that are degraded, faulted or stuck.
 - **Linux software RAID** with a disk missing, or still rebuilding.
-- **Temperatures** of the processor, disks and other parts that say what their limit is. It speaks up 5 degrees before the point where a part protects itself, or at its recommended limit if that's all it gives. A processor counts as too hot at 95°C, or 80°C on a Raspberry Pi and similar boards. Motherboard sensors are left out, as they often have nothing connected and read as nonsense. Checking a hard disk's temperature may stop some disks from going to sleep. That only happens if you've loaded the `drivetemp` module.
+- **Temperatures** of the processor, disks and other parts that say what their limit is. It speaks up 5 degrees before the point where a part protects itself, or at its recommended limit if that's all it gives. A processor counts as too hot at 95°C at the latest, or 80°C on a Raspberry Pi and similar boards. Motherboard sensors are left out, as they often have nothing connected and read as nonsense. Checking a hard disk's temperature may stop some disks from going to sleep. That only happens if you've loaded the `drivetemp` module.
 
 ZFS can also find errors in a pool that is still online. The service isn't allowed to ask about those, as it has no access to ZFS itself. To allow it, run `sudo systemctl edit softkey`, add these lines and restart it. ZFS still decides what an ordinary user may do.
 
@@ -34,6 +34,8 @@ ZFS can also find errors in a pool that is still online. The service isn't allow
 [Service]
 DeviceAllow=/dev/zfs rw
 ```
+
+If a plugin says a key needs confirming, Softkey asks first. It shows a two-digit code for you to type on the number keys within 15 seconds. Any other ending, such as the wrong code, Cancel or running out of time, means nothing is done.
 
 ## Settings
 They're in `/etc/softkey/config.toml`, with notes on each one. This shows a page of servers on number 3:
