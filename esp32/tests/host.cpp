@@ -130,7 +130,8 @@ struct Pretend : Machine {
     void scan() override { later(500, [this] { app->network().scanned(pretend::places()); }); }
     void install(std::string firmware, std::function<void(std::string)> done) override { log("installed " + hex(platform::sha256(firmware))); done(""); }
     void restart() override { log("restart"); }
-    Json about() override { return Json::object({{"board", "This computer"}, {"freeMemory", 7.1e6}, {"totalMemory", 8.3e6}, {"seconds", 93784}}); }
+    Json about() override { return Json::object({{"board", "This computer"}, {"freeMemory", 7.1e6}, {"totalMemory", 8.3e6}, {"seconds", 93784}, {"dns", Json::list({"192.0.2.1"})}, {"timeAgo", 150}}); }
+    Json connection() override { return Json::object({{"dns", Json::list({"192.0.2.1"})}, {"timeAgo", 150}}); }
     void log(const std::string &text) override { static std::mutex lock; std::lock_guard hold(lock); std::cout << text << std::endl; }
 };
 

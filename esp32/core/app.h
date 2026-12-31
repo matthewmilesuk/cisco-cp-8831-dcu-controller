@@ -37,6 +37,8 @@ public:
     virtual void install(std::string /*firmware*/, std::function<void(std::string problem)> done) { done("This one can't be updated."); }
     virtual std::string id() { return "0000"; }            // four letters or numbers, always the same for one board
     virtual Json about() { return Json::object(); }         // memory and so on, for the website
+    /// {dns: the servers that names are looked up with, timeAgo: seconds since the time was last set, or none if it never was}
+    virtual Json connection() { return Json::object(); }
     virtual void log(const std::string &) {}
 };
 

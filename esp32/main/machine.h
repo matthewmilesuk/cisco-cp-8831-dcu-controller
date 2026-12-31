@@ -28,6 +28,7 @@ public:
     void install(std::string firmware, std::function<void(std::string)> done) override;
     std::string id() override;
     softkey::Json about() override;
+    softkey::Json connection() override;
     void log(const std::string &text) override;
 
     std::atomic<int> usb_id{0x1cbe0009};
@@ -36,6 +37,7 @@ private:
     void start_wired();
     void start_wifi();
     void wifi_mode();
+    void start_time();
     void on_event(esp_event_base_t base, int32_t id, void *data);
 
     softkey::App *app_ = nullptr;

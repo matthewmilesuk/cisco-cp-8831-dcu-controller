@@ -158,6 +158,28 @@ class BoardTest(unittest.TestCase):
         site.fine('/api/plugin/switch', {'id': 'test', 'on': False})
         self.assertFalse(site.plugin('test')['running'])
 
+    def test_5_time(self):
+        """It says which DNS server it was given, and when it last heard the time"""
+        about = self.site.get('/api/all')[1]['about']
+        self.assertEqual(about['dns'][0], '10.0.2.3')
+        clock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.addCleanup(clock.close)
+        try:
+            clock.bind(('127.0.0.1', 123))
+        except PermissionError:
+            self.skipTest('only root can be a time server')
+        clock.settimeout(30)
+        self.site.fine('/api/settings', {'timeServer': '10.0.2.2'})        # this computer, from inside
+        asked, where = clock.recvfrom(100)
+        seconds = (int(time.time()) + 2208988800).to_bytes(4, 'big') + bytes(4)
+        clock.sendto(b'\x24\x01\x00\x00' + bytes(12) + seconds + asked[40:48] + seconds + seconds, where)
+        self.site.until(lambda: self.site.get('/api/all')[1]['about'].get('timeAgo', 99) < 20, 'the time')
+        self.assertNotEqual(self.site.get('/api/all')[1]['clock'], '')
+        self.tell('zones')      # the linker once hid most of them, and only on the board
+        found = self.site.until(lambda: next((line for line in self.lines if line.startswith('zones ')), None), 'the zones').split()
+        self.assertGreater(int(found[1]), 500)
+        self.assertEqual(found[1], found[3])
+
     def test_5_home_assistant(self):
         site = self.site
         home = PretendHomeAssistant()
