@@ -59,7 +59,10 @@ V01, V02 and V03 units are on their way. For each one:
 - [x] A website with a login: plugins, settings, Wi-Fi and updates
 - [x] Runs on a real Waveshare ESP32-S3-ETH
 - [ ] A real dial pad plugged into it
-- [ ] Joining a real Wi-Fi network, and using its network socket
+- [x] Joining a real Wi-Fi network, set up from a phone
+- [ ] Setting up Wi-Fi on the dial pad itself, with its screen and keys
+- [ ] Setting up Wi-Fi by Bluetooth, with a code from the dial pad's screen
+- [ ] Using its network socket
 - [ ] A plain ESP32-S3 board, with Wi-Fi only
 - [ ] Bluetooth, for the apps ([design](docs/bluetooth.md))
 - [ ] Powered over Ethernet, so one cable does everything
