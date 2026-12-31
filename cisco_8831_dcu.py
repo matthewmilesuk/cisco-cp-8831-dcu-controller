@@ -23,6 +23,7 @@ class LCDDisplay:
         self.ep_out = ep_out
         self.ep_in = ep_in
         self.previous_screen = None
+        self.last_image = None
         self.lock = threading.Lock()
         self.debug = debug
     
@@ -64,6 +65,7 @@ class LCDDisplay:
             
             # Store current screen as previous
             self.previous_screen = [row[:] for row in fb]
+            self.last_image = img.copy()
     
     def contrast(self, level):
         """Set LCD contrast (0-255, effectively 0-31)"""
@@ -367,8 +369,8 @@ class CiscoDCU:
             self.is_sleeping = True
             
             # Save current screen before sleeping
-            if self.lcd.previous_screen:
-                self.previous_screen = self.lcd.previous_screen
+            if self.lcd.last_image is not None:
+                self.previous_screen = self.lcd.last_image
             
             if show_message:
                 img = Image.new('1', (WIDTH, HEIGHT), 0)
